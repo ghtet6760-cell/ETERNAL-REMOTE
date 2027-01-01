@@ -50,6 +50,33 @@ def init_db():
                 created_at TEXT NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS pair_codes (
+                code TEXT PRIMARY KEY,
+                owner_id INTEGER NOT NULL,
+                expires_at TEXT NOT NULL,
+                used INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS device_pairs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_a INTEGER NOT NULL,
+                user_b INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(user_a, user_b)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS shared_locations (
+                pair_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                latitude REAL NOT NULL,
+                longitude REAL NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(pair_id, user_id)
+            )
+        """)
 
 
 init_db()
@@ -63,6 +90,15 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(min_length=3, max_length=32)
     password: str = Field(min_length=8, max_length=128)
+
+
+class PairJoinRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
+
+
+class LocationRequest(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 
 def validate_username(username: str):
@@ -209,3 +245,97 @@ def me(user: dict = Depends(current_user)):
     return {
         "user": user
     }
+
+
+
+def get_pair_for_user(conn, user_id: int):
+    pair = conn.execute(
+        "SELECT * FROM device_pairs WHERE user_a = ? OR user_b = ? LIMIT 1",
+        (user_id, user_id)
+    ).fetchone()
+    if pair is None:
+        raise HTTPException(status_code=404, detail="No paired device")
+    return pair
+
+
+@app.post("/pair/create")
+def create_pair_code(user: dict = Depends(current_user)):
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            "DELETE FROM pair_codes WHERE expires_at < ? OR used = 1",
+            (datetime.now(timezone.utc).isoformat(),)
+        )
+        conn.execute(
+            "INSERT INTO pair_codes(code, owner_id, expires_at, used) VALUES(?, ?, ?, 0)",
+            (code, user["id"], expires)
+        )
+    return {"pair_code": code, "expires_at": expires, "expires_in": 600}
+
+
+@app.post("/pair/join")
+def join_pair(data: PairJoinRequest, user: dict = Depends(current_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        invite = conn.execute(
+            "SELECT * FROM pair_codes WHERE code = ? AND used = 0 AND expires_at > ?",
+            (data.code, now)
+        ).fetchone()
+        if invite is None:
+            raise HTTPException(status_code=400, detail="Invalid or expired pairing code")
+        if invite["owner_id"] == user["id"]:
+            raise HTTPException(status_code=400, detail="Cannot pair an account with itself")
+        a, b = sorted((int(invite["owner_id"]), int(user["id"])))
+        try:
+            conn.execute(
+                "INSERT INTO device_pairs(user_a, user_b, created_at) VALUES(?, ?, ?)",
+                (a, b, now)
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="These accounts are already paired")
+        conn.execute("UPDATE pair_codes SET used = 1 WHERE code = ?", (data.code,))
+    return {"message": "Devices paired", "paired": True}
+
+
+@app.get("/pair/status")
+def pair_status(user: dict = Depends(current_user)):
+    with get_db() as conn:
+        pair = conn.execute(
+            "SELECT * FROM device_pairs WHERE user_a = ? OR user_b = ? LIMIT 1",
+            (user["id"], user["id"])
+        ).fetchone()
+        if pair is None:
+            return {"paired": False}
+        other_id = pair["user_b"] if pair["user_a"] == user["id"] else pair["user_a"]
+        other = conn.execute("SELECT username FROM users WHERE id = ?", (other_id,)).fetchone()
+    return {"paired": True, "partner_username": other["username"] if other else "Unknown"}
+
+
+@app.post("/location/share")
+def share_location(data: LocationRequest, user: dict = Depends(current_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        conn.execute(
+            """INSERT INTO shared_locations(pair_id, user_id, latitude, longitude, updated_at)
+               VALUES(?, ?, ?, ?, ?)
+               ON CONFLICT(pair_id, user_id) DO UPDATE SET
+               latitude=excluded.latitude, longitude=excluded.longitude, updated_at=excluded.updated_at""",
+            (pair["id"], user["id"], data.latitude, data.longitude, now)
+        )
+    return {"shared": True, "updated_at": now}
+
+
+@app.get("/location/latest")
+def latest_location(user: dict = Depends(current_user)):
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        other_id = pair["user_b"] if pair["user_a"] == user["id"] else pair["user_a"]
+        row = conn.execute(
+            "SELECT latitude, longitude, updated_at FROM shared_locations WHERE pair_id = ? AND user_id = ?",
+            (pair["id"], other_id)
+        ).fetchone()
+    if row is None:
+        return {"available": False}
+    return {"available": True, **dict(row)}
