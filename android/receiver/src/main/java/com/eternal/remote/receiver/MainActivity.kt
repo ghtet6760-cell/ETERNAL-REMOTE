@@ -64,6 +64,34 @@ private fun App(activity:FragmentActivity){
  var pairStatus by remember{mutableStateOf("Not paired")}
  var latitude by remember{mutableStateOf<Double?>(null)}
  var longitude by remember{mutableStateOf<Double?>(null)}
+ var callStatus by remember{mutableStateOf("Sign in to enable calls")}
+ var incomingCall by remember{mutableStateOf(false)}
+ var callAction by remember{mutableStateOf("")}
+ val callCoordinator = remember(activity) {
+   CallCoordinator(activity,
+     { activity.runOnUiThread { incomingCall = true } },
+     { message -> activity.runOnUiThread { callStatus = message; if(message.contains("ended") || message.contains("rejected") || message.contains("CLOSED")) incomingCall = false } }
+   )
+ }
+ val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+   if(!granted) callStatus = "Microphone permission denied"
+   else {
+     try {
+       if(callAction=="accept") callCoordinator.acceptIncoming()
+       else if(callAction=="call") callCoordinator.callPartner()
+       callAction=""
+     } catch(error:Exception) { callStatus="Call error: ${error.message}" }
+   }
+ }
+ LaunchedEffect(token) {
+   if(token.isNotBlank()) {
+     try { callCoordinator.startListening(token) }
+     catch(error:Exception) { callStatus="Call service error: ${error.message}" }
+   }
+ }
+ DisposableEffect(callCoordinator) {
+   onDispose { callCoordinator.close() }
+ }
  val context=activity
  val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->photoUri=uri?.toString().orEmpty()}
  val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){grants->
@@ -165,9 +193,22 @@ private fun App(activity:FragmentActivity){
         Text(if(photoUri.isBlank())"No photo selected" else "Photo selected on this device",color=Muted)
        }
        "Two-Way Voice Call"->{
-        Text("Call request requires both devices to be online and accept.",color=Muted)
-        Button(onClick={incomingConsent=!incomingConsent},modifier=Modifier.fillMaxWidth()){Text(if(incomingConsent)"Reject / stop call request" else "Accept call request")}
-        Text("Voice media is not connected yet: WebRTC signaling and TURN server are not configured.",color=Gold)
+        Text("Audio calls require both paired devices online and microphone permission.",color=Muted)
+        Text(callStatus,color=Gold)
+        if(incomingCall) {
+         Text("INCOMING CALL — accept only if you recognize the caller.",color=White,fontWeight=FontWeight.Bold)
+         Button(enabled=token.isNotBlank(),onClick={
+          callAction="accept"
+          microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+         },modifier=Modifier.fillMaxWidth()){Text("ACCEPT CALL")}
+         Button(onClick={callCoordinator::rejectIncoming},modifier=Modifier.fillMaxWidth()){Text("REJECT CALL")}
+        }
+        Button(enabled=token.isNotBlank(),onClick={
+         callAction="call"
+         microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        },modifier=Modifier.fillMaxWidth()){Text("CALL PAIRED DEVICE")}
+        Button(onClick={callCoordinator::endCall},modifier=Modifier.fillMaxWidth()){Text("END CALL")}
+        Text("Microphone is used only after Android permission and a call action. Reliable cross-network calls still require TURN configuration.",color=Muted,fontSize=11.sp)
        }
        "Live Camera & Video Call"->{
         Text("Camera/video requires explicit permission and approval on the receiving device.",color=Muted)
