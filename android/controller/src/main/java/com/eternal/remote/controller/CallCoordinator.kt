@@ -3,6 +3,7 @@ package com.eternal.remote.controller
 import android.content.Context
 import org.json.JSONObject
 import org.webrtc.IceCandidate
+import org.webrtc.SurfaceViewRenderer
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -98,6 +99,8 @@ internal class CallCoordinator(
         sendSignal("hangup", "rejected")
         onStatus("Incoming call rejected")
     }
+
+    fun attachRemoteRenderer(renderer: SurfaceViewRenderer?) { engine?.attachRemoteRenderer(renderer) }
 
     fun endCall() {
         sendSignal("hangup", "ended")
