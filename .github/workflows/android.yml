@@ -2,8 +2,6 @@ name: AS YOU WISH Android Build
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: read
