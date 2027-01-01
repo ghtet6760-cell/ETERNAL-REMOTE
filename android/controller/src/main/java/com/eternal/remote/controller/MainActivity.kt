@@ -79,10 +79,6 @@ private fun App(activity:FragmentActivity){
      { message -> activity.runOnUiThread { callStatus = message; if(message.contains("ended") || message.contains("rejected") || message.contains("CLOSED")) incomingCall = false } }
    )
  }
- val cameraPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
-  if(granted) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-  else {callAction="";callStatus="Camera permission denied; video call not started"}
- }
  val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
    if(!granted) callStatus = "Microphone permission denied"
    else {
@@ -94,6 +90,10 @@ private fun App(activity:FragmentActivity){
        callAction=""
      } catch(error:Exception) { callStatus="Call error: ${error.message}" }
    }
+ }
+ val cameraPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+  if(granted) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+  else {callAction="";callStatus="Camera permission denied; video call not started"}
  }
  LaunchedEffect(token) {
    if(token.isNotBlank()) {
