@@ -7,6 +7,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.Collections
 
 /**
  * Consent-driven audio call coordinator.
@@ -25,6 +26,7 @@ internal class CallCoordinator(
     @Volatile private var accessToken: String = ""
     @Volatile private var engine: CallEngine? = null
     @Volatile private var pendingOffer: String? = null
+    private val pendingRemoteCandidates = Collections.synchronizedList(mutableListOf<IceCandidate>())
     @Volatile private var closed = false
 
     fun startListening(token: String) {
@@ -50,6 +52,7 @@ internal class CallCoordinator(
         check(engine == null) { "A call is already active" }
         val peer = newEngine()
         engine = peer
+        attachQueuedIce(peer)
         peer.createOffer { sdp ->
             if (sdp == null) {
                 endLocal("Could not create call offer")
@@ -72,6 +75,7 @@ internal class CallCoordinator(
         check(engine == null) { "A call is already active" }
         val peer = newEngine()
         engine = peer
+        attachQueuedIce(peer)
         pendingOffer = null
         peer.acceptOffer(offer) { answer ->
             if (answer == null) {
@@ -125,7 +129,7 @@ internal class CallCoordinator(
                 }
             }
             "ice" -> {
-                val peer = engine ?: return
+                val peer = engine
                 try {
                     val item = JSONObject(payload)
                     val candidate = IceCandidate(
@@ -133,7 +137,8 @@ internal class CallCoordinator(
                         item.optInt("sdpMLineIndex"),
                         item.getString("candidate")
                     )
-                    peer.addRemoteIce(candidate)
+                    if (peer != null) peer.addRemoteIce(candidate)
+                    else pendingRemoteCandidates.add(candidate)
                 } catch (_: Exception) {
                     onStatus("Received invalid call network data")
                 }
@@ -145,9 +150,19 @@ internal class CallCoordinator(
         }
     }
 
+    private fun attachQueuedIce(peer: CallEngine) {
+        val queued = synchronized(pendingRemoteCandidates) {
+            val copy = pendingRemoteCandidates.toList()
+            pendingRemoteCandidates.clear()
+            copy
+        }
+        queued.forEach { peer.addRemoteIce(it) }
+    }
+
     private fun endLocal(message: String) {
         val old = engine
         engine = null
+        pendingRemoteCandidates.clear()
         old?.close()
         onStatus(message)
     }
