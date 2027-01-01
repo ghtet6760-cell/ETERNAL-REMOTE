@@ -115,8 +115,15 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
         val previous = remoteRenderer
         if (previous === renderer) return
         remoteVideoTrack?.let { track -> previous?.let { track.removeSink(it) } }
+        if (previous != null) {
+            try { previous.release() } catch (_: Exception) {}
+        }
         remoteRenderer = renderer
-        if (renderer != null) remoteVideoTrack?.addSink(renderer)
+        if (renderer != null && eglBase != null) {
+            renderer.init(eglBase!!.eglBaseContext, null)
+            renderer.setEnableHardwareScaler(true)
+            remoteVideoTrack?.addSink(renderer)
+        }
     }
 
     fun createOffer(done: (String?) -> Unit) {
