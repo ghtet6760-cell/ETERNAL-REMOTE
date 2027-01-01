@@ -139,11 +139,11 @@ private fun App(activity:FragmentActivity){
        prompt.authenticate(
         BiometricPrompt.PromptInfo.Builder()
          .setTitle("AS YOU WISH")
-         .setSubtitle("Verify with fingerprint or your device screen lock")
+         .setSubtitle("Confirm this signed-in session with fingerprint or device PIN")
          .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
          .build()
        )
-      },modifier=Modifier.fillMaxWidth()){Text("Biometric unlock")}
+      },enabled=token.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Biometric / PIN verification")}
      }
      Spacer(Modifier.height(14.dp))
      PanelBox {
