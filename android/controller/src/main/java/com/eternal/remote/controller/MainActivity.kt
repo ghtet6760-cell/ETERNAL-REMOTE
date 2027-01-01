@@ -284,7 +284,7 @@ private fun App(activity:FragmentActivity){
           }
          }else consent=true
         },modifier=Modifier.fillMaxWidth()){Text(if(consent)"Revoke consent & stop sharing" else "I consent to share my location")}
-        Text(if(consent)"Sharing is enabled only after you press Share and pairing is active." else "Not sharing.",color=Gold)
+        Text(if(consent)"Live sharing runs only while this screen is open and your consent remains enabled." else "Not sharing.",color=Gold)
         Button(enabled=consent&&token.isNotBlank()&&latitude!=null&&longitude!=null&&!busy,onClick={busy=true;io.execute{
          val result=try{authorizedRequest("POST","/location/share",token,JSONObject().put("latitude",latitude).put("longitude",longitude)).optString("shared").let{"Location shared with paired account"}}catch(e:Exception){"Error: ${e.message}"}
          activity.runOnUiThread{locationText=result;busy=false}
