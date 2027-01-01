@@ -48,11 +48,11 @@ internal class CallCoordinator(
         onStatus("Call service ready. Waiting for a call.")
     }
 
-    fun callPartner() {
+    fun callPartner(videoEnabled: Boolean = false) {
         check(!closed) { "Call coordinator is closed" }
         check(accessToken.isNotBlank()) { "Login required" }
         check(engine == null) { "A call is already active" }
-        val peer = newEngine()
+        val peer = newEngine(videoEnabled)
         engine = peer
         attachQueuedIce(peer)
         peer.createOffer { sdp ->
@@ -69,13 +69,13 @@ internal class CallCoordinator(
         }
     }
 
-    fun acceptIncoming() {
+    fun acceptIncoming(videoEnabled: Boolean = false) {
         val offer = pendingOffer ?: run {
             onStatus("No incoming call request")
             return
         }
         check(engine == null) { "A call is already active" }
-        val peer = newEngine()
+        val peer = newEngine(videoEnabled)
         engine = peer
         attachQueuedIce(peer)
         pendingOffer = null
@@ -119,7 +119,7 @@ internal class CallCoordinator(
         }
     }
 
-    private fun newEngine(): CallEngine = CallEngine(appContext, { candidate ->
+    private fun newEngine(videoEnabled: Boolean): CallEngine = CallEngine(appContext, { candidate ->
         try {
             val payload = JSONObject()
                 .put("candidate", candidate.sdp)
@@ -130,7 +130,7 @@ internal class CallCoordinator(
         } catch (error: Exception) {
             onStatus("Network issue sending call data")
         }
-    }, { state -> onStatus("Call state: $state") })
+    }, { state -> onStatus("Call state: $state") }, videoEnabled)
 
     private fun handleSignal(kind: String, payload: String) {
         when (kind) {
