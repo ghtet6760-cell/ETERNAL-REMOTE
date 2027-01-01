@@ -21,9 +21,9 @@ import org.webrtc.SessionDescription
 import org.webrtc.PeerConnection.IceServer
 
 /**
- * Audio-only WebRTC peer. Signaling is exchanged through the authenticated
- * /calls/signal API by the host UI. A TURN server must be configured for
- * reliable connectivity across restrictive mobile networks.
+ * Consent-driven WebRTC audio/video peer. Camera capture is initialized only
+ * when the host explicitly creates a video-enabled call after runtime permission.
+ * A TURN server is required for reliable connectivity across restrictive networks.
  */
 class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
                  private val onState: (String) -> Unit, private val videoEnabled: Boolean = false) {
