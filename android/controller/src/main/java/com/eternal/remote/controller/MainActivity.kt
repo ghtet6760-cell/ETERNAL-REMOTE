@@ -70,6 +70,8 @@ private fun App(activity:FragmentActivity){
  var pairStatus by remember{mutableStateOf("Not paired")}
  var latitude by remember{mutableStateOf<Double?>(null)}
  var longitude by remember{mutableStateOf<Double?>(null)}
+ var partnerLatitude by remember{mutableStateOf<Double?>(null)}
+ var partnerLongitude by remember{mutableStateOf<Double?>(null)}
  var callStatus by remember{mutableStateOf("Sign in to enable calls")}
  var incomingCall by remember{mutableStateOf(false)}
  var incomingVideoCall by remember{mutableStateOf(false)}
@@ -293,9 +295,25 @@ private fun App(activity:FragmentActivity){
          activity.runOnUiThread{consent=false;locationText=result;busy=false}
         }},modifier=Modifier.fillMaxWidth()){Text("STOP SHARING & DELETE LOCATION")}
         Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
-         val result=try{authorizedRequest("GET","/location/latest",token,null).let{if(it.optBoolean("available"))"Partner location: ${it.optDouble("latitude")}, ${it.optDouble("longitude")}" else "Partner has not shared a location"}}catch(e:Exception){"Error: ${e.message}"}
-         activity.runOnUiThread{locationText=result;busy=false}
+         val response=try{authorizedRequest("GET","/location/latest",token,null)}catch(e:Exception){null}
+         activity.runOnUiThread{
+          if(response==null){locationText="Unable to retrieve partner location";partnerLatitude=null;partnerLongitude=null}
+          else if(response.optBoolean("available")){
+           partnerLatitude=response.optDouble("latitude");partnerLongitude=response.optDouble("longitude")
+           locationText="Partner location received"
+          }else{partnerLatitude=null;partnerLongitude=null;locationText="Partner has not shared a location"}
+          busy=false
+         }
         }},modifier=Modifier.fillMaxWidth()){Text("View partner's shared location")}
+        Button(enabled=partnerLatitude!=null&&partnerLongitude!=null,onClick={
+         val destination="google.navigation:q=${partnerLatitude},${partnerLongitude}"
+         try{
+          activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(destination)).setPackage("com.google.android.apps.maps"))
+         }catch(_:Exception){
+          try{activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse("geo:${partnerLatitude},${partnerLongitude}?q=${partnerLatitude},${partnerLongitude}")))}
+          catch(error:Exception){locationText="No compatible map app is available"}
+         }
+        },modifier=Modifier.fillMaxWidth()){Text("START VOICE NAVIGATION TO PARTNER")}
        }
        "Custom Couple Photo"->{
         Text("Choose a photo from this device.",color=White)
