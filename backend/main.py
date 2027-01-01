@@ -77,6 +77,17 @@ def init_db():
                 PRIMARY KEY(pair_id, user_id)
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS call_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pair_id INTEGER NOT NULL,
+                sender_id INTEGER NOT NULL,
+                recipient_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
 
 
 init_db()
@@ -99,6 +110,11 @@ class PairJoinRequest(BaseModel):
 class LocationRequest(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class CallSignalRequest(BaseModel):
+    kind: str = Field(pattern="^(offer|answer|ice|hangup)$")
+    payload: str = Field(min_length=1, max_length=12000)
 
 
 def validate_username(username: str):
@@ -350,3 +366,36 @@ def stop_location_sharing(user: dict = Depends(current_user)):
             (pair["id"], user["id"])
         )
     return {"shared": False, "deleted": True}
+
+
+@app.post("/calls/signal")
+def send_call_signal(data: CallSignalRequest, user: dict = Depends(current_user)):
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        recipient_id = pair["user_b"] if pair["user_a"] == user["id"] else pair["user_a"]
+        conn.execute(
+            """INSERT INTO call_signals
+               (pair_id, sender_id, recipient_id, kind, payload, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (pair["id"], user["id"], recipient_id, data.kind, data.payload, now)
+        )
+    return {"queued": True, "kind": data.kind, "created_at": now}
+
+
+@app.get("/calls/signals")
+def receive_call_signals(user: dict = Depends(current_user)):
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        rows = conn.execute(
+            """SELECT id, kind, payload, created_at FROM call_signals
+               WHERE pair_id = ? AND recipient_id = ?
+               ORDER BY id ASC LIMIT 50""",
+            (pair["id"], user["id"])
+        ).fetchall()
+        if rows:
+            conn.executemany(
+                "DELETE FROM call_signals WHERE id = ?",
+                [(row["id"],) for row in rows]
+            )
+    return {"signals": [dict(row) for row in rows]}
