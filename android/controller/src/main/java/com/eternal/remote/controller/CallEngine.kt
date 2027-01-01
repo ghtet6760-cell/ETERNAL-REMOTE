@@ -24,6 +24,8 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
     private val audioSource: AudioSource
     private val audioTrack: AudioTrack
     private var closed = false
+    private var remoteDescriptionReady = false
+    private val pendingRemoteIce = mutableListOf<IceCandidate>()
 
     init {
         PeerConnectionFactory.initialize(
@@ -72,6 +74,7 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
     fun acceptOffer(sdp: String, done: (String?) -> Unit) {
         peer.setRemoteDescription(object : SdpObserverAdapter() {
             override fun onSetSuccess() {
+                flushPendingRemoteIce()
                 peer.createAnswer(object : SdpObserverAdapter() {
                     override fun onCreateSuccess(desc: SessionDescription) {
                         peer.setLocalDescription(object : SdpObserverAdapter() {
@@ -88,16 +91,36 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
 
     fun acceptAnswer(sdp: String, done: (Boolean) -> Unit) {
         peer.setRemoteDescription(object : SdpObserverAdapter() {
-            override fun onSetSuccess() { done(true) }
+            override fun onSetSuccess() {
+                flushPendingRemoteIce()
+                done(true)
+            }
             override fun onSetFailure(error: String) { done(false) }
         }, SessionDescription(SessionDescription.Type.ANSWER, sdp))
     }
 
-    fun addRemoteIce(candidate: IceCandidate) { peer.addIceCandidate(candidate) }
+    @Synchronized
+    fun addRemoteIce(candidate: IceCandidate) {
+        if (closed) return
+        if (remoteDescriptionReady) {
+            peer.addIceCandidate(candidate)
+        } else {
+            pendingRemoteIce.add(candidate)
+        }
+    }
+
+    @Synchronized
+    private fun flushPendingRemoteIce() {
+        if (closed) return
+        remoteDescriptionReady = true
+        pendingRemoteIce.forEach { peer.addIceCandidate(it) }
+        pendingRemoteIce.clear()
+    }
 
     fun close() {
         if (closed) return
         closed = true
+        synchronized(this) { pendingRemoteIce.clear() }
         audioTrack.setEnabled(false)
         peer.close()
         audioTrack.dispose()
