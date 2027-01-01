@@ -22,6 +22,8 @@ internal class CallCoordinator(
     private val appContext = context.applicationContext
     private val signals = CallSignalClient()
     private val worker: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    // Never perform HTTP signaling on WebRTC callback threads.
+    private val sender = Executors.newSingleThreadExecutor()
     private val polling = AtomicBoolean(false)
     @Volatile private var accessToken: String = ""
     @Volatile private var engine: CallEngine? = null
@@ -58,7 +60,7 @@ internal class CallCoordinator(
                 endLocal("Could not create call offer")
             } else {
                 try {
-                    signals.send(accessToken, "offer", sdp)
+                    sendSignal("offer", sdp)
                     onStatus("Calling paired device. Waiting for acceptance.")
                 } catch (error: Exception) {
                     endLocal("Call request failed: ${error.message}")
@@ -82,7 +84,7 @@ internal class CallCoordinator(
                 endLocal("Could not answer call")
             } else {
                 try {
-                    signals.send(accessToken, "answer", answer)
+                    sendSignal("answer", answer)
                     onStatus("Call accepted. Connecting audio…")
                 } catch (error: Exception) {
                     endLocal("Could not send call answer: ${error.message}")
@@ -93,13 +95,28 @@ internal class CallCoordinator(
 
     fun rejectIncoming() {
         pendingOffer = null
-        try { signals.send(accessToken, "hangup", "rejected") } catch (_: Exception) {}
+        sendSignal("hangup", "rejected")
         onStatus("Incoming call rejected")
     }
 
     fun endCall() {
-        try { signals.send(accessToken, "hangup", "ended") } catch (_: Exception) {}
+        sendSignal("hangup", "ended")
         endLocal("Call ended")
+    }
+
+    private fun sendSignal(kind: String, payload: String) {
+        if (closed || accessToken.isBlank()) return
+        try {
+            sender.execute {
+                try {
+                    if (!closed) signals.send(accessToken, kind, payload)
+                } catch (error: Exception) {
+                    onStatus("Call signaling network issue: ${error.message ?: "unavailable"}")
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // The coordinator is already shutting down.
+        }
     }
 
     private fun newEngine(): CallEngine = CallEngine(appContext, { candidate ->
@@ -109,7 +126,7 @@ internal class CallCoordinator(
                 .put("sdpMid", candidate.sdpMid)
                 .put("sdpMLineIndex", candidate.sdpMLineIndex)
                 .toString()
-            signals.send(accessToken, "ice", payload)
+            sendSignal("ice", payload)
         } catch (error: Exception) {
             onStatus("Network issue sending call data")
         }
@@ -174,5 +191,6 @@ internal class CallCoordinator(
         polling.set(false)
         endLocal("Call service stopped")
         worker.shutdownNow()
+        sender.shutdown()
     }
 }
