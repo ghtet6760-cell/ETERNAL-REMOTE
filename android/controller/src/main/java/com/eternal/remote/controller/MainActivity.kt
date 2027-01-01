@@ -239,7 +239,16 @@ private fun App(activity:FragmentActivity){
         Text("Location sharing is opt-in.",color=White)
         Text(locationText,color=Muted)
         Button(onClick={locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},modifier=Modifier.fillMaxWidth()){Text("Grant location permission")}
-        Button(onClick={consent=!consent},modifier=Modifier.fillMaxWidth()){Text(if(consent)"Stop sharing consent" else "I consent to share my location")}
+        Button(onClick={
+         if(consent){
+          consent=false
+          locationText="Stopping location sharing…"
+          if(token.isNotBlank())io.execute{
+           try{authorizedRequest("DELETE","/location/share",token,null);activity.runOnUiThread{locationText="Consent revoked. Server location deleted."}}
+           catch(error:Exception){activity.runOnUiThread{locationText="Consent revoked. Could not confirm server deletion: ${error.message}"}}
+          }
+         }else consent=true
+        },modifier=Modifier.fillMaxWidth()){Text(if(consent)"Revoke consent & stop sharing" else "I consent to share my location")}
         Text(if(consent)"Sharing is enabled only after you press Share and pairing is active." else "Not sharing.",color=Gold)
         Button(enabled=consent&&token.isNotBlank()&&latitude!=null&&longitude!=null&&!busy,onClick={busy=true;io.execute{
          val result=try{authorizedRequest("POST","/location/share",token,JSONObject().put("latitude",latitude).put("longitude",longitude)).optString("shared").let{"Location shared with paired account"}}catch(e:Exception){"Error: ${e.message}"}
