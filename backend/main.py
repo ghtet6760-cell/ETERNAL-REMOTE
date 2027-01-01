@@ -4,6 +4,8 @@ import hmac
 import sqlite3
 import hashlib
 import secrets
+import json
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,6 +32,90 @@ app = FastAPI(
 )
 
 security = HTTPBearer()
+
+
+MYANMAR_BOUNDARY_URL = (
+    "https://www.geoboundaries.org/data/snapshots/"
+    "1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/"
+    "gbOpen/MMR/ADM0/geoBoundaries-MMR-ADM0_simplified.geojson"
+)
+MYANMAR_BOUNDARY_PATH = DATA_DIR / "myanmar-boundary.geojson"
+
+
+def load_myanmar_geometry():
+    """Load a verified geoBoundaries MMR ADM0 polygon; fail closed if unavailable."""
+    try:
+        if not MYANMAR_BOUNDARY_PATH.exists():
+            request = urllib.request.Request(
+                MYANMAR_BOUNDARY_URL,
+                headers={"User-Agent": "AS-YOU-WISH/1.0"}
+            )
+            with urllib.request.urlopen(request, timeout=8) as response:
+                raw = response.read(8_000_000)
+            document = json.loads(raw.decode("utf-8"))
+            features = document.get("features", [])
+            if not features or len(features) != 1:
+                raise ValueError("Unexpected Myanmar boundary feature count")
+            properties = features[0].get("properties") or {}
+            if properties.get("shapeGroup") != "MMR":
+                raise ValueError("Boundary ISO code is not MMR")
+            geometry = features[0].get("geometry") or {}
+            if geometry.get("type") not in ("Polygon", "MultiPolygon"):
+                raise ValueError("Unsupported Myanmar boundary geometry")
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            temp_path = MYANMAR_BOUNDARY_PATH.with_suffix(".tmp")
+            temp_path.write_text(json.dumps(document), encoding="utf-8")
+            temp_path.replace(MYANMAR_BOUNDARY_PATH)
+        document = json.loads(MYANMAR_BOUNDARY_PATH.read_text(encoding="utf-8"))
+        features = document.get("features", [])
+        if len(features) != 1:
+            raise ValueError("Invalid cached Myanmar boundary")
+        feature = features[0]
+        if (feature.get("properties") or {}).get("shapeGroup") != "MMR":
+            raise ValueError("Cached boundary is not Myanmar")
+        geometry = feature.get("geometry") or {}
+        if geometry.get("type") not in ("Polygon", "MultiPolygon"):
+            raise ValueError("Invalid cached boundary geometry")
+        return geometry
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Myanmar boundary verification is temporarily unavailable; location sharing is disabled"
+        ) from error
+
+
+def point_in_ring(longitude: float, latitude: float, ring: list) -> bool:
+    inside = False
+    if len(ring) < 4:
+        return False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = float(ring[i][0]), float(ring[i][1])
+        xj, yj = float(ring[j][0]), float(ring[j][1])
+        cross = (longitude - xi) * (yj - yi) - (latitude - yi) * (xj - xi)
+        if abs(cross) < 1e-10 and min(xi, xj) - 1e-10 <= longitude <= max(xi, xj) + 1e-10 and min(yi, yj) - 1e-10 <= latitude <= max(yi, yj) + 1e-10:
+            return True
+        if (yi > latitude) != (yj > latitude):
+            intersection = (xj - xi) * (latitude - yi) / ((yj - yi) or 1e-30) + xi
+            if longitude < intersection:
+                inside = not inside
+        j = i
+    return inside
+
+
+def point_in_polygon(longitude: float, latitude: float, polygon: list) -> bool:
+    if not polygon or not point_in_ring(longitude, latitude, polygon[0]):
+        return False
+    return not any(point_in_ring(longitude, latitude, hole) for hole in polygon[1:])
+
+
+def is_inside_myanmar(longitude: float, latitude: float) -> bool:
+    geometry = load_myanmar_geometry()
+    if geometry["type"] == "Polygon":
+        polygons = [geometry["coordinates"]]
+    else:
+        polygons = geometry["coordinates"]
+    return any(point_in_polygon(longitude, latitude, polygon) for polygon in polygons)
 
 
 def get_db():
@@ -330,6 +416,8 @@ def pair_status(user: dict = Depends(current_user)):
 
 @app.post("/location/share")
 def share_location(data: LocationRequest, user: dict = Depends(current_user)):
+    if not is_inside_myanmar(data.longitude, data.latitude):
+        raise HTTPException(status_code=400, detail="Location sharing is available only inside Myanmar")
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
         pair = get_pair_for_user(conn, user["id"])
@@ -353,6 +441,13 @@ def latest_location(user: dict = Depends(current_user)):
             (pair["id"], other_id)
         ).fetchone()
     if row is None:
+        return {"available": False}
+    if not is_inside_myanmar(float(row["longitude"]), float(row["latitude"])):
+        with get_db() as conn:
+            conn.execute(
+                "DELETE FROM shared_locations WHERE pair_id = ? AND user_id = ?",
+                (pair["id"], other_id)
+            )
         return {"available": False}
     return {"available": True, **dict(row)}
 
