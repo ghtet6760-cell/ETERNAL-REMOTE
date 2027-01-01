@@ -98,6 +98,44 @@ private fun App(activity:FragmentActivity){
    onDispose { callCoordinator.close() }
  }
  val context=activity
+ // Foreground-only live location: runs only while the user is on Travel Companion
+ // and has explicitly enabled sharing. No background service is created.
+ DisposableEffect(consent,page,token){
+  var listener:LocationListener?=null
+  if(consent && page=="Travel Companion" && token.isNotBlank() &&
+     (ContextCompat.checkSelfPermission(activity,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED ||
+      ContextCompat.checkSelfPermission(activity,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED)){
+   try{
+    val lm=activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    val provider=if(lm.isProviderEnabled(LocationManager.GPS_PROVIDER))LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+    listener=object:LocationListener{
+     override fun onLocationChanged(location:Location){
+      latitude=location.latitude;longitude=location.longitude
+      locationText="Updating shared location while this screen is open…"
+      io.execute{
+       try{
+        authorizedRequest("POST","/location/share",token,JSONObject().put("latitude",location.latitude).put("longitude",location.longitude))
+        activity.runOnUiThread{if(consent && page=="Travel Companion")locationText="Live location updated"}
+       }catch(error:Exception){
+        // The server rejects points outside Myanmar and does not store them.
+        try{authorizedRequest("DELETE","/location/share",token,null)}catch(_:Exception){}
+        activity.runOnUiThread{if(consent && page=="Travel Companion")locationText="Location unavailable or outside the supported Myanmar boundary"}
+       }
+      }
+     }
+     @Deprecated("Deprecated in Android API")
+     override fun onStatusChanged(provider:String?,status:Int,extras:Bundle?){}
+     override fun onProviderEnabled(provider:String){}
+     override fun onProviderDisabled(provider:String){locationText="Location provider disabled"}
+    }
+    @Suppress("MissingPermission")
+    lm.requestLocationUpdates(provider,15000L,25f,listener!!)
+   }catch(error:Exception){locationText="Live location unavailable: ${error.message}"}
+  }
+  onDispose{
+   try{if(listener!=null)(activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager).removeUpdates(listener!!)}catch(_:Exception){}
+  }
+ }
  val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
    if(uri!=null){
     try{
