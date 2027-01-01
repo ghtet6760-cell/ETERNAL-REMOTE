@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import org.json.JSONObject
+import org.webrtc.SurfaceViewRenderer
 import java.net.HttpURLConnection
 import java.net.URL
 import java.io.OutputStreamWriter
@@ -72,6 +73,7 @@ private fun App(activity:FragmentActivity){
  var callStatus by remember{mutableStateOf("Sign in to enable calls")}
  var incomingCall by remember{mutableStateOf(false)}
  var incomingVideoCall by remember{mutableStateOf(false)}
+ var remoteVideoRenderer by remember{mutableStateOf<SurfaceViewRenderer?>(null)}
  var callAction by remember{mutableStateOf("")}
  val callCoordinator = remember(activity) {
    CallCoordinator(activity,
@@ -102,7 +104,15 @@ private fun App(activity:FragmentActivity){
    }
  }
  DisposableEffect(callCoordinator) {
-   onDispose { callCoordinator.close() }
+   onDispose { callCoordinator.attachRemoteRenderer(null); callCoordinator.close() }
+ }
+ DisposableEffect(page,callCoordinator) {
+   onDispose {
+     if(page=="Live Camera & Video Call") {
+       callCoordinator.attachRemoteRenderer(null)
+       remoteVideoRenderer=null
+     }
+   }
  }
  val context=activity
  // Foreground-only live location: runs only while the user is on Travel Companion
@@ -315,9 +325,16 @@ private fun App(activity:FragmentActivity){
          Button(enabled=incomingConsent&&token.isNotBlank(),onClick={callAction="video_accept";cameraPermission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("ACCEPT VIDEO CALL")}
          Button(onClick={callCoordinator::rejectIncoming},modifier=Modifier.fillMaxWidth()){Text("REJECT VIDEO CALL")}
         }
-        Button(enabled=token.isNotBlank(),onClick={callAction="video_call";cameraPermission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("START VIDEO CALL")}
+        Button(enabled=token.isNotBlank()&&incomingConsent,onClick={callAction="video_call";cameraPermission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("START VIDEO CALL")}
         Button(onClick={callCoordinator::endCall},modifier=Modifier.fillMaxWidth()){Text("END VIDEO CALL")}
-        Text("Android camera and microphone permissions are requested before capture. TURN is still required for reliable mobile-network connectivity.",color=Muted,fontSize=11.sp)
+        AndroidView(
+         factory={ctx->SurfaceViewRenderer(ctx).also{renderer->
+          remoteVideoRenderer=renderer
+          callCoordinator.attachRemoteRenderer(renderer)
+         }},
+         modifier=Modifier.fillMaxWidth().height(240.dp)
+        )
+        Text("Remote video appears here after the other device accepts and a media connection is established. TURN is still required for reliable mobile-network connectivity.",color=Muted,fontSize=11.sp)
        }
        "Privacy & Consent"->Text("Location, microphone and camera must be enabled only while the user is present and consents. Stop access by revoking permission in Android Settings.",color=Muted)
       }
