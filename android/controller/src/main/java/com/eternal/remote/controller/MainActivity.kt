@@ -55,7 +55,7 @@ class MainActivity: FragmentActivity(){
 }
 @Composable
 private fun App(activity:FragmentActivity){
- var page by remember{mutableStateOf("Home")}
+ var page by remember{mutableStateOf("Login")}
  var username by remember{mutableStateOf("")}
  var password by remember{mutableStateOf("")}
  var status by remember{mutableStateOf("Not signed in")}
@@ -188,14 +188,40 @@ private fun App(activity:FragmentActivity){
      }catch(_:Exception){locationText="Unable to read location"}
    }else locationText="Location permission denied"
  }
- BackHandler(page!="Home"){if(page!="Locked")page="Home"}
+ BackHandler(page!="Login"){if(page=="Locked" || page!="Home")page="Home" else page="Login"}
  MaterialTheme(colorScheme=darkColorScheme(primary=Gold,background=Black,surface=Panel,onPrimary=Black,onBackground=White,onSurface=White)){
   Surface(Modifier.fillMaxSize(),color=Black){
    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
     Text("AS YOU WISH",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold,letterSpacing=3.sp)
     Text("CONTROLLER • GOLD BLACK LUXURY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
     Spacer(Modifier.height(22.dp))
-    if(page=="Locked"){
+    if(page=="Login"){
+     Spacer(Modifier.height(28.dp))
+     PanelBox {
+      Text("PRIVATE ACCESS",color=Gold,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
+      Text("Your Private Connection",color=White,fontSize=23.sp,fontWeight=FontWeight.SemiBold)
+      Text("Sign in to continue to your secure device space.",color=Muted,fontSize=13.sp)
+      Spacer(Modifier.height(10.dp))
+      OutlinedTextField(username,{username=it},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(password,{password=it},label={Text("Password (8+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+      Spacer(Modifier.height(8.dp))
+      Button(enabled=!busy,onClick={busy=true;io.execute{
+       val result=try{auth("register",username,password)}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{status=result;busy=false}
+      }},modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else "CREATE ACCOUNT")}
+      Button(enabled=!busy,onClick={busy=true;io.execute{
+       val result=try{login(username,password)}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{
+        if(result.startsWith("Error"))status=result
+        else{token=result;status="Signed in";page="Home"}
+        busy=false
+       }
+      }},modifier=Modifier.fillMaxWidth()){Text("LOGIN SECURELY")}
+      Text(status,color=if(status.startsWith("Error"))Color(0xFFFF8A80) else Gold,fontSize=12.sp)
+     }
+     Spacer(Modifier.height(12.dp))
+     Text("Protected access • Gold Black Edition",color=Muted,fontSize=11.sp)
+    }else if(page=="Locked"){
      Text("SESSION LOCKED",color=Gold,fontSize=22.sp,fontWeight=FontWeight.Bold)
      Text("Authenticate on this device to return to your private connection.",color=Muted)
      Button(enabled=token.isNotBlank(),onClick={
@@ -206,65 +232,49 @@ private fun App(activity:FragmentActivity){
       prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("AS YOU WISH").setSubtitle("Unlock this app with fingerprint or device PIN").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build())
      },modifier=Modifier.fillMaxWidth()){Text("UNLOCK WITH FINGERPRINT / PIN")}
     }else if(page=="Home"){
-     Text("Your Private Connection",color=White,fontSize=23.sp,fontWeight=FontWeight.SemiBold)
-     Text(status,color=Gold,fontSize=13.sp)
-     if(token.isNotBlank())Button(onClick={sessionLocked=true;page="Locked"},modifier=Modifier.fillMaxWidth()){Text("LOCK PRIVATE SESSION")}
-     Spacer(Modifier.height(18.dp))
-     PanelBox {
-      Text("ACCOUNT",color=Gold,fontWeight=FontWeight.Bold)
-      OutlinedTextField(username,{username=it},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth())
-      OutlinedTextField(password,{password=it},label={Text("Password (8+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
-      Spacer(Modifier.height(8.dp))
-      Button(enabled=!busy,onClick={busy=true;io.execute{
-       val result=try{auth(if(token.isBlank())"register" else "login",username,password)}catch(e:Exception){ "Error: ${e.message}" }
-       activity.runOnUiThread{status=result;busy=false;if(result.startsWith("Signed in"))page="Home"}
-      }},modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else "Register account")}
-      Button(enabled=!busy,onClick={busy=true;io.execute{
-       val result=try{login(username,password)}catch(e:Exception){"Error: ${e.message}"}
-       activity.runOnUiThread{
-        if(result.startsWith("Error")) status=result
-        else { token=result; status="Signed in • token held in memory" }
-        busy=false
-       }
-      }},modifier=Modifier.fillMaxWidth()){Text("Login")}
-      Button(onClick={
-       val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(activity),object:BiometricPrompt.AuthenticationCallback(){
-        override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){sessionLocked=false;page="Home";status="Session unlocked on this device"}
-        override fun onAuthenticationError(code:Int,msg:CharSequence){status="Biometric: $msg"}
-       })
-       prompt.authenticate(
-        BiometricPrompt.PromptInfo.Builder()
-         .setTitle("AS YOU WISH")
-         .setSubtitle("Confirm this signed-in session with fingerprint or device PIN")
-         .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-         .build()
-       )
-      },enabled=token.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Biometric / PIN verification")}
+     Text("PRIVATE CONNECTION",color=Gold,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
+     Text("Welcome back",color=White,fontSize=25.sp,fontWeight=FontWeight.SemiBold)
+     Row(verticalAlignment=Alignment.CenterVertically){
+      Text("●",color=Gold,fontSize=10.sp)
+      Spacer(Modifier.width(7.dp))
+      Text(status,color=Muted,fontSize=12.sp)
      }
+     if(token.isNotBlank())Button(onClick={sessionLocked=true;page="Locked"},modifier=Modifier.fillMaxWidth()){Text("LOCK PRIVATE SESSION")}
+     OutlinedButton(enabled=token.isNotBlank(),onClick={
+      val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(activity),object:BiometricPrompt.AuthenticationCallback(){
+       override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){status="Fingerprint / PIN verified"}
+       override fun onAuthenticationError(code:Int,msg:CharSequence){status="Biometric: $msg"}
+      })
+      prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("AS YOU WISH").setSubtitle("Verify with fingerprint or device PIN").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build())
+     },modifier=Modifier.fillMaxWidth()){Text("VERIFY FINGERPRINT / PIN")}
      Spacer(Modifier.height(14.dp))
      PanelBox {
-      Text("SECURE DEVICE PAIRING",color=Gold,fontWeight=FontWeight.Bold)
-      Text(pairStatus,color=Muted)
+      Text("SECURE DEVICE PAIRING",color=Gold,fontWeight=FontWeight.Bold,letterSpacing=1.sp)
+      Text("Connect your second trusted device with a one-time code.",color=Muted,fontSize=12.sp)
+      Text(pairStatus,color=White,fontSize=13.sp)
       Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
        val result=try{authorizedRequest("POST","/pair/create",token,JSONObject()).optString("pair_code")}catch(e:Exception){"Error: ${e.message}"}
        activity.runOnUiThread{if(result.startsWith("Error"))pairStatus=result else{pairCode=result;pairStatus="Share this one-time code with your other device"};busy=false}
-      }},modifier=Modifier.fillMaxWidth()){Text("Create pairing code")}
-      OutlinedTextField(pairCode,{pairCode=it.filter(Char::isDigit).take(6)},label={Text("6-digit code from other device")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      }},modifier=Modifier.fillMaxWidth()){Text("CREATE PAIRING CODE")}
+      if(pairCode.isNotBlank())Text(pairCode,color=Gold,fontSize=30.sp,fontWeight=FontWeight.Bold,letterSpacing=6.sp)
+      OutlinedTextField(pairCode,{pairCode=it.filter(Char::isDigit).take(6)},label={Text("Enter 6-digit code from other device")},singleLine=true,modifier=Modifier.fillMaxWidth())
       Button(enabled=token.isNotBlank()&&pairCode.length==6&&!busy,onClick={busy=true;io.execute{
        val result=try{authorizedRequest("POST","/pair/join",token,JSONObject().put("code",pairCode)).optString("message","Paired")}catch(e:Exception){"Error: ${e.message}"}
        activity.runOnUiThread{pairStatus=result;busy=false}
-      }},modifier=Modifier.fillMaxWidth()){Text("Join other device")}
-      Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
+      }},modifier=Modifier.fillMaxWidth()){Text("JOIN OTHER DEVICE")}
+      OutlinedButton(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
        val result=try{authorizedRequest("GET","/pair/status",token,null).let{if(it.optBoolean("paired"))"Paired with "+it.optString("partner_username") else "Not paired"}}catch(e:Exception){"Error: ${e.message}"}
        activity.runOnUiThread{pairStatus=result;busy=false}
-      }},modifier=Modifier.fillMaxWidth()){Text("Refresh pairing status")}
+      }},modifier=Modifier.fillMaxWidth()){Text("REFRESH CONNECTION")}
      }
+     Spacer(Modifier.height(10.dp))
+     Text("YOUR PRIVATE TOOLS",color=Gold,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
      Feature("Travel Companion"){page="Travel Companion"}
      Feature("Two-Way Voice Call"){page="Two-Way Voice Call"}
      Feature("Live Camera & Video Call"){page="Live Camera & Video Call"}
      Feature("Custom Couple Photo"){page="Custom Couple Photo"}
      Feature("Privacy & Consent"){page="Privacy & Consent"}
-     Text("For real device pairing and live calls, signaling and TURN configuration are still required.",color=Muted,fontSize=11.sp)
+     Text("Calls require both devices online; reliable mobile-network calling also needs TURN configuration.",color=Muted,fontSize=11.sp)
     }else{
      Text(page,color=Gold,fontSize=22.sp,fontWeight=FontWeight.Bold)
      Spacer(Modifier.height(14.dp))
