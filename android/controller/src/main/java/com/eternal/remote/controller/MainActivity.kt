@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
+import android.widget.ImageView
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.fragment.app.FragmentActivity
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -58,7 +61,7 @@ private fun App(activity:FragmentActivity){
  var busy by remember{mutableStateOf(false)}
  var token by remember{mutableStateOf("")}
  var locationText by remember{mutableStateOf("Location not shared")}
- var photoUri by remember{mutableStateOf("")}
+ var photoUri by remember{mutableStateOf(activity.getSharedPreferences("awy_profile", Context.MODE_PRIVATE).getString("photo_uri", "").orEmpty())}
  var consent by remember{mutableStateOf(false)}
  var incomingConsent by remember{mutableStateOf(false)}
  var pairCode by remember{mutableStateOf("")}
@@ -94,7 +97,15 @@ private fun App(activity:FragmentActivity){
    onDispose { callCoordinator.close() }
  }
  val context=activity
- val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->photoUri=uri?.toString().orEmpty()}
+ val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+   if(uri!=null){
+    try{
+     activity.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+     photoUri=uri.toString()
+     activity.getSharedPreferences("awy_profile", Context.MODE_PRIVATE).edit().putString("photo_uri",photoUri).apply()
+    }catch(error:Exception){status="Photo access could not be saved: ${error.message}"}
+   }
+  }
  val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){grants->
    if(grants[Manifest.permission.ACCESS_FINE_LOCATION]==true||grants[Manifest.permission.ACCESS_COARSE_LOCATION]==true){
      try{
@@ -196,8 +207,20 @@ private fun App(activity:FragmentActivity){
        }
        "Custom Couple Photo"->{
         Text("Choose a photo from this device.",color=White)
-        Button(onClick={photoPicker.launch("image/*")},modifier=Modifier.fillMaxWidth()){Text("Choose photo")}
-        Text(if(photoUri.isBlank())"No photo selected" else "Photo selected on this device",color=Muted)
+        Button(onClick={photoPicker.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("Choose photo")}
+        if(photoUri.isNotBlank()){
+         AndroidView(
+          factory={ctx->ImageView(ctx).apply{adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER}},
+          update={view->view.setImageURI(Uri.parse(photoUri))},
+          modifier=Modifier.fillMaxWidth().height(220.dp)
+         )
+         Button(onClick={
+          try{activity.contentResolver.releasePersistableUriPermission(Uri.parse(photoUri),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){}
+          photoUri=""
+          activity.getSharedPreferences("awy_profile",Context.MODE_PRIVATE).edit().remove("photo_uri").apply()
+         },modifier=Modifier.fillMaxWidth()){Text("Remove selected photo")}
+        }else Text("No photo selected",color=Muted)
+        Text("Photo stays on this device. It is not uploaded to the server.",color=Muted,fontSize=11.sp)
        }
        "Two-Way Voice Call"->{
         Text("Audio calls require both paired devices online and microphone permission.",color=Muted)
