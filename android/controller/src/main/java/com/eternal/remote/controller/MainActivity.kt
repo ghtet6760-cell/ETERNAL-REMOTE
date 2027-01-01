@@ -58,6 +58,7 @@ private fun App(activity:FragmentActivity){
  var username by remember{mutableStateOf("")}
  var password by remember{mutableStateOf("")}
  var status by remember{mutableStateOf("Not signed in")}
+ var sessionLocked by remember{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
  var token by remember{mutableStateOf("")}
  var locationText by remember{mutableStateOf("Location not shared")}
@@ -118,16 +119,27 @@ private fun App(activity:FragmentActivity){
      }catch(_:Exception){locationText="Unable to read location"}
    }else locationText="Location permission denied"
  }
- BackHandler(page!="Home"){page="Home"}
+ BackHandler(page!="Home"){if(page!="Locked")page="Home"}
  MaterialTheme(colorScheme=darkColorScheme(primary=Gold,background=Black,surface=Panel,onPrimary=Black,onBackground=White,onSurface=White)){
   Surface(Modifier.fillMaxSize(),color=Black){
    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
     Text("AS YOU WISH",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold,letterSpacing=3.sp)
     Text("CONTROLLER • GOLD BLACK LUXURY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
     Spacer(Modifier.height(22.dp))
-    if(page=="Home"){
+    if(page=="Locked"){
+     Text("SESSION LOCKED",color=Gold,fontSize=22.sp,fontWeight=FontWeight.Bold)
+     Text("Authenticate on this device to return to your private connection.",color=Muted)
+     Button(enabled=token.isNotBlank(),onClick={
+      val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(activity),object:BiometricPrompt.AuthenticationCallback(){
+       override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){sessionLocked=false;page="Home";status="Session unlocked on this device"}
+       override fun onAuthenticationError(code:Int,msg:CharSequence){status="Unlock: $msg"}
+      })
+      prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("AS YOU WISH").setSubtitle("Unlock this app with fingerprint or device PIN").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build())
+     },modifier=Modifier.fillMaxWidth()){Text("UNLOCK WITH FINGERPRINT / PIN")}
+    }else if(page=="Home"){
      Text("Your Private Connection",color=White,fontSize=23.sp,fontWeight=FontWeight.SemiBold)
      Text(status,color=Gold,fontSize=13.sp)
+     if(token.isNotBlank())Button(onClick={sessionLocked=true;page="Locked"},modifier=Modifier.fillMaxWidth()){Text("LOCK PRIVATE SESSION")}
      Spacer(Modifier.height(18.dp))
      PanelBox {
       Text("ACCOUNT",color=Gold,fontWeight=FontWeight.Bold)
@@ -144,7 +156,7 @@ private fun App(activity:FragmentActivity){
       }},modifier=Modifier.fillMaxWidth()){Text("Login")}
       Button(onClick={
        val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(activity),object:BiometricPrompt.AuthenticationCallback(){
-        override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){status="Biometric verified on this device"}
+        override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){sessionLocked=false;page="Home";status="Session unlocked on this device"}
         override fun onAuthenticationError(code:Int,msg:CharSequence){status="Biometric: $msg"}
        })
        prompt.authenticate(
