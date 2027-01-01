@@ -1,9 +1,19 @@
 package com.eternal.remote.receiver
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,245 +27,149 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.OutputStreamWriter
+import java.util.concurrent.Executors
 
-private val Black = Color(0xFF080808)
-private val Panel = Color(0xFF171512)
-private val Gold = Color(0xFFD6B15E)
-private val Muted = Color(0xFFAAA18E)
-private val White = Color(0xFFF7F1E5)
+private val Black=Color(0xFF080808)
+private val Panel=Color(0xFF171512)
+private val Gold=Color(0xFFD6B15E)
+private val Muted=Color(0xFFAAA18E)
+private val White=Color(0xFFF7F1E5)
+private const val API="https://eternal-remote-api.onrender.com"
+private val io=Executors.newSingleThreadExecutor()
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { AsYouWishApp() }
-    }
+class MainActivity: FragmentActivity(){
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{App(this)}}
 }
-
 @Composable
-fun AsYouWishApp() {
-    var page by remember { mutableStateOf("Home") }
-    var connected by remember { mutableStateOf(false) }
-    var accepted by remember { mutableStateOf(false) }
-
-    BackHandler(page != "Home") { page = "Home" }
-
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Gold,
-            background = Black,
-            surface = Panel,
-            onPrimary = Black,
-            onBackground = White,
-            onSurface = White
-        )
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Black
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
-            ) {
-                Text(
-                    "AS YOU WISH",
-                    color = Gold,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp
-                )
-                Text(
-                    "receiver",
-                    color = Muted,
-                    fontSize = 10.sp,
-                    letterSpacing = 3.sp
-                )
-                Spacer(Modifier.height(24.dp))
-
-                if (page == "Home") {
-                    Text(
-                        "Your Private Connection",
-                        color = White,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        "Secure • Private • Connected",
-                        color = Muted,
-                        fontSize = 13.sp
-                    )
-                    Spacer(Modifier.height(22.dp))
-
-                    GoldPanel {
-                        Text("CONNECTION STATUS", color = Muted, fontSize = 11.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            if (connected) "Connected" else "Not Connected",
-                            color = Gold,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "Pair your two devices to begin.",
-                            color = Muted,
-                            fontSize = 12.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        GoldButton(
-                            text = if (connected) "Disconnect" else "Pair Device",
-                            onClick = { connected = !connected }
-                        )
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-                    Text("FEATURES", color = Gold, fontSize = 12.sp,
-                        letterSpacing = 2.sp)
-                    Spacer(Modifier.height(12.dp))
-
-                    val features = listOf(
-                        "Login & Security",
-                        "Travel Companion",
-                        "Two-Way Voice Call",
-                        "Live Camera & Video Call"
-                    )
-                    features.forEach { feature ->
-                        FeatureCard(feature) { page = feature }
-                        Spacer(Modifier.height(10.dp))
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Gold Black Luxury Edition",
-                        color = Muted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center
-                    )
-                } else {
-                    Text(
-                        page,
-                        color = Gold,
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    GoldPanel {
-                        when (page) {
-                            "Login & Security" -> {
-                                Text("Device Security", color = White,
-                                    fontSize = 18.sp)
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "Secure account and device pairing will be configured here.",
-                                    color = Muted
-                                )
-                                Spacer(Modifier.height(14.dp))
-                                OutlinedTextField(
-                                    value = "",
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = { Text("Account setup — coming next") },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            "Travel Companion" -> {
-                                Text("Live GPS Companion", color = White,
-                                    fontSize = 18.sp)
-                                Spacer(Modifier.height(10.dp))
-                                Box(
-                                    Modifier.fillMaxWidth().height(220.dp)
-                                        .background(Color(0xFF24231F),
-                                            RoundedCornerShape(14.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        "MAP VIEW\nGPS integration pending",
-                                        color = Gold,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    "Location sharing requires device permission and receiver approval.",
-                                    color = Muted
-                                )
-                            }
-                            "Two-Way Voice Call" -> {
-                                Text("Private Voice Call", color = White,
-                                    fontSize = 18.sp)
-                                Spacer(Modifier.height(12.dp))
-                                Text("Microphone • Speaker • Call status",
-                                    color = Muted)
-                                Spacer(Modifier.height(12.dp))
-                                Text("Call connection will be enabled with WebRTC.",
-                                    color = Muted)
-                            }
-                            "Live Camera & Video Call" -> {
-                                Text("Live Camera", color = White,
-                                    fontSize = 18.sp)
-                                Spacer(Modifier.height(12.dp))
-                                Text("Camera preview and video connection require receiver permission.",
-                                    color = Muted)
-                                Spacer(Modifier.height(12.dp))
-                                Text("WebRTC video integration pending.",
-                                    color = Muted)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    GoldButton("Back to Home") { page = "Home" }
-                }
-            }
-        }
+private fun App(activity:FragmentActivity){
+ var page by remember{mutableStateOf("Home")}
+ var username by remember{mutableStateOf("")}
+ var password by remember{mutableStateOf("")}
+ var status by remember{mutableStateOf("Not signed in")}
+ var busy by remember{mutableStateOf(false)}
+ var token by remember{mutableStateOf("")}
+ var locationText by remember{mutableStateOf("Location not shared")}
+ var photoUri by remember{mutableStateOf("")}
+ var consent by remember{mutableStateOf(false)}
+ var incomingConsent by remember{mutableStateOf(false)}
+ val context=activity
+ val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->photoUri=uri?.toString().orEmpty()}
+ val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){grants->
+   if(grants[Manifest.permission.ACCESS_FINE_LOCATION]==true||grants[Manifest.permission.ACCESS_COARSE_LOCATION]==true){
+     try{
+       val lm=context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+       val provider=if(lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+       @Suppress("MissingPermission")
+       val loc=lm.getLastKnownLocation(provider)
+       locationText=if(loc!=null) "Current device location: %.5f, %.5f".format(loc.latitude,loc.longitude) else "Permission granted. Open Location services and try again."
+     }catch(_:Exception){locationText="Unable to read location"}
+   }else locationText="Location permission denied"
+ }
+ BackHandler(page!="Home"){page="Home"}
+ MaterialTheme(colorScheme=darkColorScheme(primary=Gold,background=Black,surface=Panel,onPrimary=Black,onBackground=White,onSurface=White)){
+  Surface(Modifier.fillMaxSize(),color=Black){
+   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
+    Text("AS YOU WISH",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold,letterSpacing=3.sp)
+    Text("RECEIVER • GOLD BLACK LUXURY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
+    Spacer(Modifier.height(22.dp))
+    if(page=="Home"){
+     Text("Your Private Connection",color=White,fontSize=23.sp,fontWeight=FontWeight.SemiBold)
+     Text(status,color=Gold,fontSize=13.sp)
+     Spacer(Modifier.height(18.dp))
+     PanelBox {
+      Text("ACCOUNT",color=Gold,fontWeight=FontWeight.Bold)
+      OutlinedTextField(username,{username=it},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(password,{password=it},label={Text("Password (8+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+      Spacer(Modifier.height(8.dp))
+      Button(enabled=!busy,onClick={busy=true;io.execute{
+       val result=try{auth(if(token.isBlank())"register" else "login",username,password)}catch(e:Exception){ "Error: ${e.message}" }
+       activity.runOnUiThread{status=result;busy=false;if(result.startsWith("Signed in"))page="Home"}
+      }},modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else "Register account")}
+      Button(enabled=!busy,onClick={busy=true;io.execute{
+       val result=try{login(username,password).also{token=it}}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{status=if(result.startsWith("Error"))result else "Signed in • token held in memory";busy=false}
+      }},modifier=Modifier.fillMaxWidth()){Text("Login")}
+      Button(onClick={
+       val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(activity),object:BiometricPrompt.AuthenticationCallback(){
+        override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){status="Biometric verified on this device"}
+        override fun onAuthenticationError(code:Int,msg:CharSequence){status="Biometric: $msg"}
+       })
+       prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("AS YOU WISH").setSubtitle("Confirm your identity").setNegativeButtonText("Cancel").build())
+      },modifier=Modifier.fillMaxWidth()){Text("Biometric unlock")}
+     }
+     Spacer(Modifier.height(14.dp))
+     Feature("Travel Companion"){page="Travel Companion"}
+     Feature("Two-Way Voice Call"){page="Two-Way Voice Call"}
+     Feature("Live Camera & Video Call"){page="Live Camera & Video Call"}
+     Feature("Custom Couple Photo"){page="Custom Couple Photo"}
+     Feature("Privacy & Consent"){page="Privacy & Consent"}
+     Text("For real device pairing and live calls, signaling and TURN configuration are still required.",color=Muted,fontSize=11.sp)
+    }else{
+     Text(page,color=Gold,fontSize=22.sp,fontWeight=FontWeight.Bold)
+     Spacer(Modifier.height(14.dp))
+     PanelBox {
+      when(page){
+       "Travel Companion"->{
+        Text("Location sharing is opt-in.",color=White)
+        Text(locationText,color=Muted)
+        Button(onClick={locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},modifier=Modifier.fillMaxWidth()){Text("Grant location permission")}
+        Button(onClick={consent=!consent},modifier=Modifier.fillMaxWidth()){Text(if(consent)"Stop sharing consent" else "I consent to share my location")}
+        Text(if(consent)"Consent enabled on this screen only; no remote transmission is configured." else "Not sharing.",color=Gold)
+       }
+       "Custom Couple Photo"->{
+        Text("Choose a photo from this device.",color=White)
+        Button(onClick={photoPicker.launch("image/*")},modifier=Modifier.fillMaxWidth()){Text("Choose photo")}
+        Text(if(photoUri.isBlank())"No photo selected" else "Photo selected on this device",color=Muted)
+       }
+       "Two-Way Voice Call"->{
+        Text("Call request requires both devices to be online and accept.",color=Muted)
+        Button(onClick={incomingConsent=!incomingConsent},modifier=Modifier.fillMaxWidth()){Text(if(incomingConsent)"Reject / stop call request" else "Accept call request")}
+        Text("Voice media is not connected yet: WebRTC signaling and TURN server are not configured.",color=Gold)
+       }
+       "Live Camera & Video Call"->{
+        Text("Camera/video requires explicit permission and approval on the receiving device.",color=Muted)
+        Button(onClick={incomingConsent=!incomingConsent},modifier=Modifier.fillMaxWidth()){Text(if(incomingConsent)"Revoke approval" else "Approve camera session on this device")}
+        Text("No camera stream is sent. WebRTC signaling and TURN server are still pending.",color=Gold)
+       }
+       "Privacy & Consent"->Text("Location, microphone and camera must be enabled only while the user is present and consents. Stop access by revoking permission in Android Settings.",color=Muted)
+      }
+     }
+     Spacer(Modifier.height(18.dp))
+     Button(onClick={page="Home"},modifier=Modifier.fillMaxWidth()){Text("Back to Home")}
     }
+   }
+  }
+ }
 }
-
-@Composable
-fun GoldPanel(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth()
-            .border(1.dp, Gold.copy(alpha = 0.55f),
-                RoundedCornerShape(18.dp))
-            .background(Panel, RoundedCornerShape(18.dp))
-            .padding(18.dp),
-        content = content
-    )
+@Composable private fun PanelBox(content:@Composable ColumnScope.()->Unit){Column(Modifier.fillMaxWidth().border(1.dp,Gold.copy(alpha=.5f),RoundedCornerShape(16.dp)).background(Panel,RoundedCornerShape(16.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)}
+@Composable private fun Feature(title:String,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(vertical=5.dp).border(1.dp,Gold.copy(alpha=.35f),RoundedCornerShape(12.dp)).clickable(onClick=onClick).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Text(title,color=White);Spacer(Modifier.weight(1f));Text("›",color=Gold,fontSize=22.sp)}}
+private fun auth(action:String,user:String,pass:String):String{
+ require(user.length>=3){"Username must be at least 3 characters"};require(pass.length>=8){"Password must be at least 8 characters"}
+ val body=JSONObject().put("username",user).put("password",pass)
+ val c=URL("$API/auth/$action").openConnection() as HttpURLConnection
+ c.requestMethod="POST";c.connectTimeout=20000;c.readTimeout=30000;c.doOutput=true;c.setRequestProperty("Content-Type","application/json")
+ OutputStreamWriter(c.outputStream).use{it.write(body.toString())}
+ val stream=if(c.responseCode<400)c.inputStream else c.errorStream
+ val response=stream.bufferedReader().use{it.readText()}
+ if(c.responseCode>=400)throw IllegalStateException(JSONObject(response).optString("detail","Request failed"))
+ return if(action=="register")"Account created. Now tap Login." else "Signed in"
 }
-
-@Composable
-fun FeatureCard(title: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .border(1.dp, Gold.copy(alpha = 0.35f),
-                RoundedCornerShape(14.dp))
-            .background(Panel, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, color = White, fontSize = 15.sp,
-            fontWeight = FontWeight.Medium)
-        Spacer(Modifier.weight(1f))
-        Text("›", color = Gold, fontSize = 25.sp)
-    }
-}
-
-@Composable
-fun GoldButton(text: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(52.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Gold,
-            contentColor = Black
-        ),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Text(text, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-    }
+private fun login(user:String,pass:String):String{
+ require(user.length>=3){"Enter username"};require(pass.length>=8){"Enter password"}
+ val body=JSONObject().put("username",user).put("password",pass)
+ val c=URL("$API/auth/login").openConnection() as HttpURLConnection
+ c.requestMethod="POST";c.connectTimeout=20000;c.readTimeout=30000;c.doOutput=true;c.setRequestProperty("Content-Type","application/json")
+ OutputStreamWriter(c.outputStream).use{it.write(body.toString())}
+ val stream=if(c.responseCode<400)c.inputStream else c.errorStream
+ val response=stream.bufferedReader().use{it.readText()}
+ if(c.responseCode>=400)throw IllegalStateException(JSONObject(response).optString("detail","Login failed"))
+ return JSONObject(response).getString("access_token")
 }
