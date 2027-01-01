@@ -192,18 +192,18 @@ private fun App(activity:FragmentActivity){
  MaterialTheme(colorScheme=darkColorScheme(primary=Gold,background=Black,surface=Panel,onPrimary=Black,onBackground=White,onSurface=White)){
   Surface(Modifier.fillMaxSize(),color=Black){
    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)){
-    Text("AS YOU WISH",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold,letterSpacing=3.sp)
-    Text("CONTROLLER • GOLD BLACK LUXURY",color=Muted,fontSize=10.sp,letterSpacing=2.sp)
+    Text("AS YOU WISH",color=Gold,fontSize=27.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=3.sp)
+    Text("PRIVATE CONNECTION  •  ကိုယ်ပိုင်ချိတ်ဆက်မှု",color=Muted,fontSize=12.sp,letterSpacing=.4.sp)
     Spacer(Modifier.height(22.dp))
     if(page=="Login"){
      Spacer(Modifier.height(28.dp))
      PanelBox {
-      Text("PRIVATE ACCESS",color=Gold,fontWeight=FontWeight.Bold,letterSpacing=2.sp)
-      Text("Your Private Connection",color=White,fontSize=23.sp,fontWeight=FontWeight.SemiBold)
-      Text("Sign in to continue to your secure device space.",color=Muted,fontSize=13.sp)
+      Text("PRIVATE ACCESS  •  လုံခြုံသောဝင်ရောက်မှု",color=Gold,fontWeight=FontWeight.Bold,letterSpacing=1.sp,fontSize=12.sp)
+      Text("Welcome to AS YOU WISH",color=White,fontSize=25.sp,fontWeight=FontWeight.Bold)
+      Text("Your private space, connected securely.\nသီးသန့်လုံခြုံသော ချိတ်ဆက်မှုနေရာ",color=Muted,fontSize=14.sp,lineHeight=21.sp)
       Spacer(Modifier.height(10.dp))
-      OutlinedTextField(username,{username=it},label={Text("Username")},singleLine=true,modifier=Modifier.fillMaxWidth())
-      OutlinedTextField(password,{password=it},label={Text("Password (8+ characters)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(username,{username=it},label={Text("Username • အသုံးပြုသူအမည်")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      OutlinedTextField(password,{password=it},label={Text("Password • စကားဝှက် (အနည်းဆုံး ၈ လုံး)")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
       Spacer(Modifier.height(8.dp))
       Button(enabled=!busy,onClick={busy=true;io.execute{
        val result=try{auth("register",username,password)}catch(e:Exception){"Error: ${e.message}"}
@@ -216,7 +216,7 @@ private fun App(activity:FragmentActivity){
         else{token=result;status="Signed in";page="Home"}
         busy=false
        }
-      }},modifier=Modifier.fillMaxWidth()){Text("LOGIN SECURELY")}
+      }},modifier=Modifier.fillMaxWidth()){Text("LOGIN SECURELY  •  လုံခြုံစွာဝင်ရန်")}
       Text(status,color=if(status.startsWith("Error"))Color(0xFFFF8A80) else Gold,fontSize=12.sp)
      }
      Spacer(Modifier.height(12.dp))
@@ -390,8 +390,19 @@ private fun App(activity:FragmentActivity){
   }
  }
 }
-@Composable private fun PanelBox(content:@Composable ColumnScope.()->Unit){Column(Modifier.fillMaxWidth().border(1.dp,Gold.copy(alpha=.5f),RoundedCornerShape(16.dp)).background(Panel,RoundedCornerShape(16.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)}
-@Composable private fun Feature(title:String,onClick:()->Unit){Row(Modifier.fillMaxWidth().padding(vertical=5.dp).border(1.dp,Gold.copy(alpha=.35f),RoundedCornerShape(12.dp)).clickable(onClick=onClick).padding(16.dp),verticalAlignment=Alignment.CenterVertically){Text(title,color=White);Spacer(Modifier.weight(1f));Text("›",color=Gold,fontSize=22.sp)}}
+@Composable private fun PanelBox(content:@Composable ColumnScope.()->Unit){
+ Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=Panel),elevation=CardDefaults.cardElevation(defaultElevation=5.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Gold.copy(alpha=.28f))){
+  Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),content=content)
+ }
+}
+@Composable private fun Feature(title:String,onClick:()->Unit){
+ Surface(onClick=onClick,modifier=Modifier.fillMaxWidth().padding(vertical=5.dp),shape=RoundedCornerShape(18.dp),color=Color(0xFF15130F),border=androidx.compose.foundation.BorderStroke(1.dp,Gold.copy(alpha=.22f)),shadowElevation=2.dp){
+  Row(Modifier.padding(horizontal=18.dp,vertical=18.dp),verticalAlignment=Alignment.CenterVertically){
+   Box(Modifier.size(38.dp).background(Gold.copy(alpha=.12f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){Text("✦",color=Gold,fontSize=18.sp)}
+   Spacer(Modifier.width(14.dp));Text(title,color=White,fontSize=15.sp,fontWeight=FontWeight.SemiBold);Spacer(Modifier.weight(1f));Text("›",color=Gold,fontSize=26.sp)
+  }
+ }
+}
 private fun auth(action:String,user:String,pass:String):String{
  require(user.length>=3){"Username must be at least 3 characters"};require(pass.length>=8){"Password must be at least 8 characters"}
  val body=JSONObject().put("username",user).put("password",pass)
