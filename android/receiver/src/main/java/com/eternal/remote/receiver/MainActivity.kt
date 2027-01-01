@@ -8,6 +8,8 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.widget.ImageView
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -64,6 +66,8 @@ private fun App(activity:FragmentActivity){
  var token by remember{mutableStateOf("")}
  var locationText by remember{mutableStateOf("Location not shared")}
  var photoUri by remember{mutableStateOf(activity.getSharedPreferences("awy_profile", Context.MODE_PRIVATE).getString("photo_uri", "").orEmpty())}
+ var photoGallery by remember{mutableStateOf(listOf<JSONObject>())}
+ var photoStatus by remember{mutableStateOf("Shared Gallery not loaded")}
  var consent by remember{mutableStateOf(false)}
  var incomingConsent by remember{mutableStateOf(false)}
  var pairCode by remember{mutableStateOf("")}
@@ -326,21 +330,56 @@ private fun App(activity:FragmentActivity){
         },modifier=Modifier.fillMaxWidth()){Text("START VOICE NAVIGATION TO PARTNER")}
        }
        "Custom Couple Photo"->{
-        Text("Choose a photo from this device.",color=White)
+        Text("Choose a photo and send it securely to your paired device.",color=White)
         Button(onClick={photoPicker.launch(arrayOf("image/*"))},modifier=Modifier.fillMaxWidth()){Text("Choose photo")}
         if(photoUri.isNotBlank()){
          AndroidView(
           factory={ctx->ImageView(ctx).apply{adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER}},
           update={view->view.setImageURI(Uri.parse(photoUri))},
+          modifier=Modifier.fillMaxWidth().height(200.dp)
+         )
+         Button(enabled=token.isNotBlank()&&!busy,onClick={
+          busy=true;photoStatus="Sending photo…"
+          io.execute{
+           try{
+            val bytes=activity.contentResolver.openInputStream(Uri.parse(photoUri))!!.use{it.readBytes()}
+            if(bytes.isEmpty()||bytes.size>5_000_000)throw IllegalStateException("Choose an image smaller than 5 MB")
+            val mime=activity.contentResolver.getType(Uri.parse(photoUri))?.takeIf{it in listOf("image/jpeg","image/png","image/webp","image/gif")} ?: "image/jpeg"
+            val body=JSONObject().put("filename","photo_"+System.currentTimeMillis()).put("mime_type",mime).put("image_base64",Base64.encodeToString(bytes,Base64.NO_WRAP))
+            authorizedRequest("POST","/photos/send",token,body)
+            val response=authorizedRequest("GET","/photos/gallery",token,null)
+            val items=response.optJSONArray("photos")
+            val loaded=if(items==null) emptyList() else (0 until items.length()).map{items.getJSONObject(it)}
+            activity.runOnUiThread{photoGallery=loaded;photoStatus="Photo sent to Shared Gallery";busy=false}
+           }catch(error:Exception){activity.runOnUiThread{photoStatus="Send failed: ${error.message}";busy=false}}
+          }
+         },modifier=Modifier.fillMaxWidth()){Text("SEND TO SHARED GALLERY")}
+        }else Text("No photo selected",color=Muted)
+        Text(photoStatus,color=Gold,fontSize=12.sp)
+        OutlinedButton(enabled=token.isNotBlank()&&!busy,onClick={
+         busy=true
+         io.execute{
+          try{
+           val response=authorizedRequest("GET","/photos/gallery",token,null)
+           val items=response.optJSONArray("photos")
+           val loaded=if(items==null) emptyList() else (0 until items.length()).map{items.getJSONObject(it)}
+           activity.runOnUiThread{photoGallery=loaded;photoStatus="${loaded.size} shared photo(s)";busy=false}
+          }catch(error:Exception){activity.runOnUiThread{photoStatus="Gallery load failed: ${error.message}";busy=false}}
+         }
+        },modifier=Modifier.fillMaxWidth()){Text("REFRESH SHARED GALLERY")}
+        if(photoGallery.isEmpty())Text("No shared photos yet. Send the first one.",color=Muted)
+        photoGallery.forEach{photo->
+         Text("From ${photo.optString("sender_username")} • ${photo.optString("created_at")}",color=Gold,fontSize=11.sp)
+         AndroidView(
+          factory={ctx->ImageView(ctx).apply{adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER}},
+          update={view->
+           try{view.setImageBitmap(BitmapFactory.decodeByteArray(Base64.decode(photo.optString("image_base64"),Base64.DEFAULT),0,Base64.decode(photo.optString("image_base64"),Base64.DEFAULT).size))}
+           catch(_:Exception){view.setImageDrawable(null)}
+          },
           modifier=Modifier.fillMaxWidth().height(220.dp)
          )
-         Button(onClick={
-          try{activity.contentResolver.releasePersistableUriPermission(Uri.parse(photoUri),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)}catch(_:Exception){}
-          photoUri=""
-          activity.getSharedPreferences("awy_profile",Context.MODE_PRIVATE).edit().remove("photo_uri").apply()
-         },modifier=Modifier.fillMaxWidth()){Text("Remove selected photo")}
-        }else Text("No photo selected",color=Muted)
-        Text("Photo stays on this device. It is not uploaded to the server.",color=Muted,fontSize=11.sp)
+        }
+        Text("Shared photos are visible to both paired accounts. Keep images under 5 MB.",color=Muted,fontSize=11.sp)
        }
        "Two-Way Voice Call"->{
         Text("Audio calls require both paired devices online and microphone permission.",color=Muted)
@@ -403,6 +442,11 @@ private fun App(activity:FragmentActivity){
   }
  }
 }
+private fun photoBytes(activity:FragmentActivity, uri:Uri):ByteArray{
+ return activity.contentResolver.openInputStream(uri)?.use{it.readBytes()}
+  ?: throw IllegalStateException("Cannot read selected photo")
+}
+
 private fun auth(action:String,user:String,pass:String):String{
  require(user.length>=3){"Username must be at least 3 characters"};require(pass.length>=8){"Password must be at least 8 characters"}
  val body=JSONObject().put("username",user).put("password",pass)
