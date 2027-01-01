@@ -3,6 +3,14 @@ package com.eternal.remote.receiver
 import android.content.Context
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.EglBase
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -18,11 +26,16 @@ import org.webrtc.PeerConnection.IceServer
  * reliable connectivity across restrictive mobile networks.
  */
 class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
-                 private val onState: (String) -> Unit) {
+                 private val onState: (String) -> Unit, private val videoEnabled: Boolean = false) {
     private val factory: PeerConnectionFactory
     private val peer: PeerConnection
     private val audioSource: AudioSource
     private val audioTrack: AudioTrack
+    private var eglBase: EglBase? = null
+    private var cameraCapturer: CameraVideoCapturer? = null
+    private var textureHelper: SurfaceTextureHelper? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
     private var closed = false
     private var remoteDescriptionReady = false
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
@@ -32,7 +45,15 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
             PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
                 .createInitializationOptions()
         )
-        factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+        eglBase = if (videoEnabled) EglBase.create() else null
+        val encoderFactory = eglBase?.let { DefaultVideoEncoderFactory(it.eglBaseContext, true, true) }
+        val decoderFactory = eglBase?.let { DefaultVideoDecoderFactory(it.eglBaseContext) }
+        val factoryBuilder = PeerConnectionFactory.builder()
+        if (encoderFactory != null && decoderFactory != null) {
+            factoryBuilder.setVideoEncoderFactory(encoderFactory)
+            factoryBuilder.setVideoDecoderFactory(decoderFactory)
+        }
+        factory = factoryBuilder.createPeerConnectionFactory()
         val servers = listOf(
             IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         )
@@ -57,6 +78,23 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
         audioSource = factory.createAudioSource(MediaConstraints())
         audioTrack = factory.createAudioTrack("awy-audio", audioSource)
         peer.addTrack(audioTrack)
+        if (videoEnabled) startCamera(context.applicationContext)
+    }
+
+    private fun startCamera(context: Context) {
+        val enumerator = Camera2Enumerator(context)
+        val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+            ?: enumerator.deviceNames.firstOrNull()
+            ?: error("No camera is available")
+        cameraCapturer = enumerator.createCapturer(cameraName, null)
+            ?: error("Unable to open camera")
+        videoSource = factory.createVideoSource(false)
+        textureHelper = SurfaceTextureHelper.create("AWY-Camera-Capture", eglBase!!.eglBaseContext)
+        cameraCapturer!!.initialize(textureHelper, context, videoSource!!.capturerObserver)
+        cameraCapturer!!.startCapture(1280, 720, 24)
+        videoTrack = factory.createVideoTrack("awy-video", videoSource)
+        peer.addTrack(videoTrack)
+        onState("Camera active for consented video call")
     }
 
     fun createOffer(done: (String?) -> Unit) {
@@ -122,6 +160,13 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
         closed = true
         synchronized(this) { pendingRemoteIce.clear() }
         audioTrack.setEnabled(false)
+        try { cameraCapturer?.stopCapture() } catch (_: Exception) {}
+        cameraCapturer?.dispose()
+        videoTrack?.setEnabled(false)
+        videoTrack?.dispose()
+        videoSource?.dispose()
+        textureHelper?.dispose()
+        eglBase?.release()
         peer.close()
         audioTrack.dispose()
         audioSource.dispose()
