@@ -96,7 +96,7 @@ private fun App(activity:FragmentActivity){
    )
  }
  val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-   if(!granted) callStatus = "Microphone permission denied"
+   if(!granted) { callAction=""; callStatus = "Microphone permission denied; call was not started" }
    else {
      try {
        if(callAction=="accept") callCoordinator.acceptIncoming(false)
