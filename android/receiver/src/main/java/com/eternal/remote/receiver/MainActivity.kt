@@ -218,8 +218,12 @@ private fun App(activity:FragmentActivity){
        activity.runOnUiThread{status=result;busy=false;if(result.startsWith("Signed in"))page="Home"}
       }},modifier=Modifier.fillMaxWidth()){Text(if(busy)"Please wait…" else "Register account")}
       Button(enabled=!busy,onClick={busy=true;io.execute{
-       val result=try{login(username,password).also{token=it}}catch(e:Exception){"Error: ${e.message}"}
-       activity.runOnUiThread{status=if(result.startsWith("Error"))result else "Signed in • token held in memory";busy=false}
+       val result=try{login(username,password)}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{
+        if(result.startsWith("Error")) status=result
+        else { token=result; status="Signed in • token held in memory" }
+        busy=false
+       }
       }},modifier=Modifier.fillMaxWidth()){Text("Login")}
       Button(onClick={
        val prompt=BiometricPrompt(activity,ContextCompat.getMainExecutor(activity),object:BiometricPrompt.AuthenticationCallback(){
