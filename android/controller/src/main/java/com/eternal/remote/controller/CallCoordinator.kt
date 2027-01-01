@@ -54,19 +54,27 @@ internal class CallCoordinator(
         check(!closed) { "Call coordinator is closed" }
         check(accessToken.isNotBlank()) { "Login required" }
         check(engine == null) { "A call is already active" }
-        val peer = newEngine(videoEnabled)
-        engine = peer
-        attachQueuedIce(peer)
-        peer.createOffer { sdp ->
-            if (sdp == null) {
-                endLocal("Could not create call offer")
-            } else {
-                try {
-                    sendSignal("offer", sdp)
-                    onStatus("Calling paired device. Waiting for acceptance.")
-                } catch (error: Exception) {
-                    endLocal("Call request failed: ${error.message}")
+        sender.execute {
+            try {
+                val servers = signals.fetchIceServers(accessToken)
+                if (closed || engine != null) return@execute
+                val peer = newEngine(videoEnabled, servers)
+                engine = peer
+                attachQueuedIce(peer)
+                peer.createOffer { sdp ->
+                    if (sdp == null) {
+                        endLocal("Could not create call offer")
+                    } else {
+                        try {
+                            sendSignal("offer", sdp)
+                            onStatus("Calling paired device. Waiting for acceptance.")
+                        } catch (error: Exception) {
+                            endLocal("Call request failed: ${error.message}")
+                        }
+                    }
                 }
+            } catch (error: Exception) {
+                onStatus("Call setup unavailable: ${error.message ?: "TURN configuration required"}")
             }
         }
     }
@@ -77,20 +85,28 @@ internal class CallCoordinator(
             return
         }
         check(engine == null) { "A call is already active" }
-        val peer = newEngine(videoEnabled)
-        engine = peer
-        attachQueuedIce(peer)
-        pendingOffer = null
-        peer.acceptOffer(offer) { answer ->
-            if (answer == null) {
-                endLocal("Could not answer call")
-            } else {
-                try {
-                    sendSignal("answer", answer)
-                    onStatus("Call accepted. Connecting audio…")
-                } catch (error: Exception) {
-                    endLocal("Could not send call answer: ${error.message}")
+        sender.execute {
+            try {
+                val servers = signals.fetchIceServers(accessToken)
+                if (closed || engine != null || pendingOffer != offer) return@execute
+                val peer = newEngine(videoEnabled, servers)
+                engine = peer
+                attachQueuedIce(peer)
+                pendingOffer = null
+                peer.acceptOffer(offer) { answer ->
+                    if (answer == null) {
+                        endLocal("Could not answer call")
+                    } else {
+                        try {
+                            sendSignal("answer", answer)
+                            onStatus("Call accepted. Connecting audio…")
+                        } catch (error: Exception) {
+                            endLocal("Could not send call answer: ${error.message}")
+                        }
+                    }
                 }
+            } catch (error: Exception) {
+                onStatus("Call setup unavailable: ${error.message ?: "TURN configuration required"}")
             }
         }
     }
@@ -124,7 +140,7 @@ internal class CallCoordinator(
         }
     }
 
-    private fun newEngine(videoEnabled: Boolean): CallEngine = CallEngine(appContext, { candidate ->
+    private fun newEngine(videoEnabled: Boolean, iceServers: List<org.webrtc.PeerConnection.IceServer>): CallEngine = CallEngine(appContext, { candidate ->
         try {
             val payload = JSONObject()
                 .put("candidate", candidate.sdp)
@@ -135,7 +151,7 @@ internal class CallCoordinator(
         } catch (error: Exception) {
             onStatus("Network issue sending call data")
         }
-    }, { state -> onStatus("Call state: $state") }, videoEnabled).also { it.attachRemoteRenderer(remoteRenderer) }
+    }, { state -> onStatus("Call state: $state") }, iceServers, videoEnabled).also { it.attachRemoteRenderer(remoteRenderer) }
 
     private fun handleSignal(kind: String, payload: String) {
         when (kind) {
