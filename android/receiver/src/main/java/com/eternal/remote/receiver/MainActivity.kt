@@ -80,11 +80,16 @@ private fun App(activity:FragmentActivity){
      { offer -> activity.runOnUiThread { incomingCall = true; incomingVideoCall = offer.contains("m=video") } },
      { message -> activity.runOnUiThread {
        callStatus = message
-       val finished = message.contains("accepted", ignoreCase=true) ||
+       val acceptedOrFinished = message.contains("accepted", ignoreCase=true) ||
          message.contains("rejected", ignoreCase=true) ||
          message.contains("ended", ignoreCase=true) ||
          message.contains("CLOSED", ignoreCase=true)
-       if(finished) { incomingCall = false; incomingVideoCall = false }
+       val callClosed = message.contains("rejected", ignoreCase=true) ||
+         message.contains("ended", ignoreCase=true) ||
+         message.contains("CLOSED", ignoreCase=true)
+       if(acceptedOrFinished) { incomingCall = false; incomingVideoCall = false }
+       // Dispose the AndroidView when its renderer has been released by CallEngine.
+       if(callClosed && page=="Live Camera & Video Call") page="Home"
      } }
    )
  }
