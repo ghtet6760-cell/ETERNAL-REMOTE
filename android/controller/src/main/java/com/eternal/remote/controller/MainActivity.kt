@@ -351,9 +351,9 @@ private fun App(activity:FragmentActivity){
         Text("Microphone is used only after Android permission and a call action. Reliable cross-network calls still require TURN configuration.",color=Muted,fontSize=11.sp)
        }
        "Live Camera & Video Call"->{
-        Text("Video is sent only after the camera owner starts a video call and the receiving user explicitly accepts.",color=Muted)
+        Text("This is a two-way video call: after both users accept and grant camera and microphone permissions, both cameras and microphones are active until the call ends.",color=Muted)
         Button(onClick={incomingConsent=!incomingConsent},modifier=Modifier.fillMaxWidth()){Text(if(incomingConsent)"Revoke local video approval" else "Allow this device to send camera video")}
-        Text(if(incomingConsent)"Local camera use is approved for the next call only." else "Camera sending is disabled until you approve it.",color=Gold)
+        Text(if(incomingConsent)"This device may send camera video in the next call after Android permission is granted." else "This device camera remains disabled until you approve it.",color=Gold)
         if(incomingCall && incomingVideoCall){
          Text("INCOMING VIDEO CALL — camera will start only after you accept.",color=White,fontWeight=FontWeight.Bold)
          Button(enabled=incomingConsent&&token.isNotBlank(),onClick={callAction="video_accept";cameraPermission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("ACCEPT VIDEO CALL")}
