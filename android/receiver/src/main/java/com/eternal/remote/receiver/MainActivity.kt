@@ -149,6 +149,11 @@ private fun App(activity:FragmentActivity){
          val result=try{authorizedRequest("POST","/location/share",token,JSONObject().put("latitude",latitude).put("longitude",longitude)).optString("shared").let{"Location shared with paired account"}}catch(e:Exception){"Error: ${e.message}"}
          activity.runOnUiThread{locationText=result;busy=false}
         }},modifier=Modifier.fillMaxWidth()){Text("Share current location")}
+
+        Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
+         val result=try{authorizedRequest("DELETE","/location/share",token,null); "Sharing stopped and server copy deleted"}catch(e:Exception){"Error: ${e.message}"}
+         activity.runOnUiThread{consent=false;locationText=result;busy=false}
+        }},modifier=Modifier.fillMaxWidth()){Text("STOP SHARING & DELETE LOCATION")}
         Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
          val result=try{authorizedRequest("GET","/location/latest",token,null).let{if(it.optBoolean("available"))"Partner location: ${it.optDouble("latitude")}, ${it.optDouble("longitude")}" else "Partner has not shared a location"}}catch(e:Exception){"Error: ${e.message}"}
          activity.runOnUiThread{locationText=result;busy=false}
