@@ -339,3 +339,14 @@ def latest_location(user: dict = Depends(current_user)):
     if row is None:
         return {"available": False}
     return {"available": True, **dict(row)}
+
+
+@app.delete("/location/share")
+def stop_location_sharing(user: dict = Depends(current_user)):
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        conn.execute(
+            "DELETE FROM shared_locations WHERE pair_id = ? AND user_id = ?",
+            (pair["id"], user["id"])
+        )
+    return {"shared": False, "deleted": True}
