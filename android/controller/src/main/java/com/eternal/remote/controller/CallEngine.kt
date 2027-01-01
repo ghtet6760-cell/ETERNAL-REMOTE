@@ -27,7 +27,9 @@ import org.webrtc.PeerConnection.IceServer
  * A TURN server is required for reliable connectivity across restrictive networks.
  */
 class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
-                 private val onState: (String) -> Unit, private val videoEnabled: Boolean = false) {
+                 private val onState: (String) -> Unit,
+                 iceServers: List<IceServer>,
+                 private val videoEnabled: Boolean = false) {
     private val factory: PeerConnectionFactory
     private val peer: PeerConnection
     private val audioSource: AudioSource
@@ -68,10 +70,10 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
             factoryBuilder.setVideoDecoderFactory(decoderFactory)
         }
         factory = factoryBuilder.createPeerConnectionFactory()
-        val servers = listOf(
-            IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
-        )
-        val config = PeerConnection.RTCConfiguration(servers).apply {
+        require(iceServers.any { server -> server.urls.any { it.startsWith("turn:") || it.startsWith("turns:") } }) {
+            "TURN relay configuration is required"
+        }
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
         }
         peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
