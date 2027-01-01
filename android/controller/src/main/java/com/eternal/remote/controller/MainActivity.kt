@@ -78,7 +78,14 @@ private fun App(activity:FragmentActivity){
  val callCoordinator = remember(activity) {
    CallCoordinator(activity,
      { offer -> activity.runOnUiThread { incomingCall = true; incomingVideoCall = offer.contains("m=video") } },
-     { message -> activity.runOnUiThread { callStatus = message; if(message.contains("ended") || message.contains("rejected") || message.contains("CLOSED")) incomingCall = false } }
+     { message -> activity.runOnUiThread {
+       callStatus = message
+       val finished = message.contains("accepted", ignoreCase=true) ||
+         message.contains("rejected", ignoreCase=true) ||
+         message.contains("ended", ignoreCase=true) ||
+         message.contains("CLOSED", ignoreCase=true)
+       if(finished) { incomingCall = false; incomingVideoCall = false }
+     } }
    )
  }
  val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
