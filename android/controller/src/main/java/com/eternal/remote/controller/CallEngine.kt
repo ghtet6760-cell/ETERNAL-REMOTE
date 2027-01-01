@@ -88,12 +88,16 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
             ?: error("No camera is available")
         cameraCapturer = enumerator.createCapturer(cameraName, null)
             ?: error("Unable to open camera")
-        videoSource = factory.createVideoSource(false)
-        textureHelper = SurfaceTextureHelper.create("AWY-Camera-Capture", eglBase!!.eglBaseContext)
-        cameraCapturer!!.initialize(textureHelper, context, videoSource!!.capturerObserver)
-        cameraCapturer!!.startCapture(1280, 720, 24)
-        videoTrack = factory.createVideoTrack("awy-video", videoSource)
-        peer.addTrack(videoTrack)
+        val source = factory.createVideoSource(false)
+        videoSource = source
+        val helper = SurfaceTextureHelper.create("AWY-Camera-Capture", eglBase!!.eglBaseContext)
+        textureHelper = helper
+        val capturer = cameraCapturer!!
+        capturer.initialize(helper, context, source.capturerObserver)
+        capturer.startCapture(1280, 720, 24)
+        val track = factory.createVideoTrack("awy-video", source)
+        videoTrack = track
+        peer.addTrack(track)
         onState("Camera active for consented video call")
     }
 
