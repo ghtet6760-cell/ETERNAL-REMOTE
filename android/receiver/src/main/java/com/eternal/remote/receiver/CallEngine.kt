@@ -43,11 +43,22 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
     private var remoteDescriptionReady = false
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
 
+    companion object {
+        @Volatile private var factoryInitialized = false
+
+        @Synchronized
+        private fun initializeFactory(context: Context) {
+            if (factoryInitialized) return
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+                    .createInitializationOptions()
+            )
+            factoryInitialized = true
+        }
+    }
+
     init {
-        PeerConnectionFactory.initialize(
-            PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
-                .createInitializationOptions()
-        )
+        initializeFactory(context.applicationContext)
         eglBase = if (videoEnabled) EglBase.create() else null
         val encoderFactory = eglBase?.let { DefaultVideoEncoderFactory(it.eglBaseContext, true, true) }
         val decoderFactory = eglBase?.let { DefaultVideoDecoderFactory(it.eglBaseContext) }
