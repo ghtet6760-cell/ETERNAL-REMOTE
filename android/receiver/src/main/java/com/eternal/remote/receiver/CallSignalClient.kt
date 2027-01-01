@@ -17,6 +17,38 @@ internal class CallSignalClient(private val api: String = "https://eternal-remot
             JSONObject().put("kind", kind).put("payload", payload))
     }
 
+    fun fetchIceServers(token: String): List<org.webrtc.PeerConnection.IceServer> {
+        val response = request("GET", "/calls/ice-servers", token, null)
+        val array = response.optJSONArray("ice_servers")
+            ?: throw IllegalStateException("TURN server configuration is missing")
+        val result = ArrayList<org.webrtc.PeerConnection.IceServer>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val rawUrls = item.opt("urls")
+            val urls = when (rawUrls) {
+                is String -> listOf(rawUrls)
+                is JSONArray -> buildList {
+                    for (j in 0 until rawUrls.length()) {
+                        val value = rawUrls.optString(j)
+                        if (value.isNotBlank()) add(value)
+                    }
+                }
+                else -> emptyList()
+            }
+            if (urls.isEmpty()) continue
+            val builder = org.webrtc.PeerConnection.IceServer.builder(urls)
+            val username = item.optString("username")
+            val credential = item.optString("credential")
+            if (username.isNotBlank()) builder.setUsername(username)
+            if (credential.isNotBlank()) builder.setPassword(credential)
+            result.add(builder.createIceServer())
+        }
+        if (result.none { server -> server.urls.any { it.startsWith("turn:") || it.startsWith("turns:") } }) {
+            throw IllegalStateException("No TURN relay is configured")
+        }
+        return result
+    }
+
     fun poll(token: String): List<CallSignal> {
         val response = request("GET", "/calls/signals", token, null)
         val array = response.optJSONArray("signals") ?: JSONArray()
