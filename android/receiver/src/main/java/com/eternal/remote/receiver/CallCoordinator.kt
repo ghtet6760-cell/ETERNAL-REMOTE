@@ -97,6 +97,7 @@ internal class CallCoordinator(
 
     fun rejectIncoming() {
         pendingOffer = null
+        pendingRemoteCandidates.clear()
         sendSignal("hangup", "rejected")
         onStatus("Incoming call rejected")
     }
@@ -183,6 +184,7 @@ internal class CallCoordinator(
     private fun endLocal(message: String) {
         val old = engine
         engine = null
+        pendingOffer = null
         pendingRemoteCandidates.clear()
         old?.close()
         onStatus(message)
