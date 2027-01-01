@@ -164,6 +164,17 @@ def init_db():
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS shared_photos (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                pair_id INTEGER NOT NULL,
+                sender_id INTEGER NOT NULL,
+                filename TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                image_data BLOB NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS call_signals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 pair_id INTEGER NOT NULL,
@@ -196,6 +207,12 @@ class PairJoinRequest(BaseModel):
 class LocationRequest(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+
+
+class PhotoSendRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=120)
+    mime_type: str = Field(pattern="^image/(jpeg|png|webp|gif)$")
+    image_base64: str = Field(min_length=1, max_length=7_000_000)
 
 
 class CallSignalRequest(BaseModel):
@@ -474,6 +491,66 @@ def stop_location_sharing(user: dict = Depends(current_user)):
             (pair["id"], user["id"])
         )
     return {"shared": False, "deleted": True}
+
+
+@app.post("/photos/send")
+def send_shared_photo(data: PhotoSendRequest, user: dict = Depends(current_user)):
+    import base64
+    import binascii
+
+    try:
+        image_data = base64.b64decode(data.image_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid image data")
+    if not image_data or len(image_data) > 5_000_000:
+        raise HTTPException(status_code=413, detail="Image must be 5 MB or smaller")
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        count = conn.execute(
+            "SELECT COUNT(*) FROM shared_photos WHERE pair_id = ?", (pair["id"],)
+        ).fetchone()[0]
+        if count >= 200:
+            raise HTTPException(status_code=507, detail="Shared Gallery is full")
+        cursor = conn.execute(
+            """INSERT INTO shared_photos
+               (pair_id, sender_id, filename, mime_type, image_data, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (pair["id"], user["id"], data.filename, data.mime_type, image_data, now)
+        )
+        photo_id = cursor.lastrowid
+    return {"sent": True, "photo_id": photo_id, "created_at": now}
+
+
+@app.get("/photos/gallery")
+def get_shared_gallery(user: dict = Depends(current_user)):
+    import base64
+
+    with get_db() as conn:
+        pair = get_pair_for_user(conn, user["id"])
+        rows = conn.execute(
+            """SELECT p.id, p.sender_id, u.username AS sender_username,
+                      p.filename, p.mime_type, p.image_data, p.created_at
+               FROM shared_photos p
+               JOIN users u ON u.id = p.sender_id
+               WHERE p.pair_id = ?
+               ORDER BY p.id DESC LIMIT 100""",
+            (pair["id"],)
+        ).fetchall()
+    return {
+        "photos": [
+            {
+                "id": row["id"],
+                "sender_id": row["sender_id"],
+                "sender_username": row["sender_username"],
+                "filename": row["filename"],
+                "mime_type": row["mime_type"],
+                "image_base64": base64.b64encode(row["image_data"]).decode("ascii"),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    }
 
 
 @app.get("/calls/ice-servers")
