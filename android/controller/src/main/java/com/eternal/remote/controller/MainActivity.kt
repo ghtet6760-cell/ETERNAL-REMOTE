@@ -60,6 +60,10 @@ private fun App(activity:FragmentActivity){
  var photoUri by remember{mutableStateOf("")}
  var consent by remember{mutableStateOf(false)}
  var incomingConsent by remember{mutableStateOf(false)}
+ var pairCode by remember{mutableStateOf("")}
+ var pairStatus by remember{mutableStateOf("Not paired")}
+ var latitude by remember{mutableStateOf<Double?>(null)}
+ var longitude by remember{mutableStateOf<Double?>(null)}
  val context=activity
  val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->photoUri=uri?.toString().orEmpty()}
  val locationPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){grants->
@@ -69,6 +73,7 @@ private fun App(activity:FragmentActivity){
        val provider=if(lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
        @Suppress("MissingPermission")
        val loc=lm.getLastKnownLocation(provider)
+       if(loc!=null){latitude=loc.latitude;longitude=loc.longitude}
        locationText=if(loc!=null) "Current device location: %.5f, %.5f".format(loc.latitude,loc.longitude) else "Permission granted. Open Location services and try again."
      }catch(_:Exception){locationText="Unable to read location"}
    }else locationText="Location permission denied"
@@ -106,6 +111,23 @@ private fun App(activity:FragmentActivity){
       },modifier=Modifier.fillMaxWidth()){Text("Biometric unlock")}
      }
      Spacer(Modifier.height(14.dp))
+     PanelBox {
+      Text("SECURE DEVICE PAIRING",color=Gold,fontWeight=FontWeight.Bold)
+      Text(pairStatus,color=Muted)
+      Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
+       val result=try{authorizedRequest("POST","/pair/create",token,JSONObject()).optString("pair_code")}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{if(result.startsWith("Error"))pairStatus=result else{pairCode=result;pairStatus="Share this one-time code with your other device"};busy=false}
+      }},modifier=Modifier.fillMaxWidth()){Text("Create pairing code")}
+      OutlinedTextField(pairCode,{pairCode=it.filter(Char::isDigit).take(6)},label={Text("6-digit code from other device")},singleLine=true,modifier=Modifier.fillMaxWidth())
+      Button(enabled=token.isNotBlank()&&pairCode.length==6&&!busy,onClick={busy=true;io.execute{
+       val result=try{authorizedRequest("POST","/pair/join",token,JSONObject().put("code",pairCode)).optString("message","Paired")}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{pairStatus=result;busy=false}
+      }},modifier=Modifier.fillMaxWidth()){Text("Join other device")}
+      Button(enabled=token.isNotBlank()&&!busy,onClick={busy=true;io.execute{
+       val result=try{authorizedRequest("GET","/pair/status",token,null).let{if(it.optBoolean("paired"))"Paired with "+it.optString("partner_username") else "Not paired"}}catch(e:Exception){"Error: ${e.message}"}
+       activity.runOnUiThread{pairStatus=result;busy=false}
+      }},modifier=Modifier.fillMaxWidth()){Text("Refresh pairing status")}
+     }
      Feature("Travel Companion"){page="Travel Companion"}
      Feature("Two-Way Voice Call"){page="Two-Way Voice Call"}
      Feature("Live Camera & Video Call"){page="Live Camera & Video Call"}
@@ -122,7 +144,11 @@ private fun App(activity:FragmentActivity){
         Text(locationText,color=Muted)
         Button(onClick={locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))},modifier=Modifier.fillMaxWidth()){Text("Grant location permission")}
         Button(onClick={consent=!consent},modifier=Modifier.fillMaxWidth()){Text(if(consent)"Stop sharing consent" else "I consent to share my location")}
-        Text(if(consent)"Consent enabled on this screen only; no remote transmission is configured." else "Not sharing.",color=Gold)
+        Text(if(consent)"Sharing is enabled only after you press Share and pairing is active." else "Not sharing.",color=Gold)
+        Button(enabled=consent&&token.isNotBlank()&&latitude!=null&&longitude!=null&&!busy,onClick={busy=true;io.execute{
+         val result=try{authorizedRequest("POST","/location/share",token,JSONObject().put("latitude",latitude).put("longitude",longitude)).optString("shared").let{"Location shared with paired account"}}catch(e:Exception){"Error: ${e.message}"}
+         activity.runOnUiThread{locationText=result;busy=false}
+        }},modifier=Modifier.fillMaxWidth()){Text("Share current location")}
        }
        "Custom Couple Photo"->{
         Text("Choose a photo from this device.",color=White)
@@ -172,4 +198,15 @@ private fun login(user:String,pass:String):String{
  val response=stream.bufferedReader().use{it.readText()}
  if(c.responseCode>=400)throw IllegalStateException(JSONObject(response).optString("detail","Login failed"))
  return JSONObject(response).getString("access_token")
+}
+
+private fun authorizedRequest(method:String,path:String,token:String,body:JSONObject?):JSONObject{
+ val c=URL("$API$path").openConnection() as HttpURLConnection
+ c.requestMethod=method;c.connectTimeout=20000;c.readTimeout=30000
+ c.setRequestProperty("Authorization","Bearer $token")
+ if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json");OutputStreamWriter(c.outputStream).use{it.write(body.toString())}}
+ val stream=if(c.responseCode<400)c.inputStream else c.errorStream
+ val response=stream.bufferedReader().use{it.readText()}
+ if(c.responseCode>=400)throw IllegalStateException(JSONObject(response).optString("detail","Request failed"))
+ return JSONObject(response)
 }
