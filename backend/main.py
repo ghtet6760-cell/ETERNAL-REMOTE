@@ -442,6 +442,19 @@ def latest_location(user: dict = Depends(current_user)):
         ).fetchone()
     if row is None:
         return {"available": False}
+    try:
+        updated_at = datetime.fromisoformat(row["updated_at"])
+        if updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - updated_at > timedelta(minutes=5):
+            with get_db() as conn:
+                conn.execute(
+                    "DELETE FROM shared_locations WHERE pair_id = ? AND user_id = ?",
+                    (pair["id"], other_id)
+                )
+            return {"available": False}
+    except (TypeError, ValueError):
+        return {"available": False}
     if not is_inside_myanmar(float(row["longitude"]), float(row["latitude"])):
         with get_db() as conn:
             conn.execute(
