@@ -476,6 +476,41 @@ def stop_location_sharing(user: dict = Depends(current_user)):
     return {"shared": False, "deleted": True}
 
 
+@app.get("/calls/ice-servers")
+def get_call_ice_servers(user: dict = Depends(current_user)):
+    """Return the configured Metered ICE server array only to an authenticated paired account."""
+    with get_db() as conn:
+        get_pair_for_user(conn, user["id"])
+
+    raw_config = os.getenv("METERED_ICE_SERVERS_JSON", "").strip()
+    if not raw_config:
+        raise HTTPException(status_code=503, detail="TURN service is not configured")
+
+    try:
+        ice_servers = json.loads(raw_config)
+        if not isinstance(ice_servers, list) or not ice_servers:
+            raise ValueError("ICE server list must be a non-empty array")
+        has_turn = False
+        for item in ice_servers:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid ICE server entry")
+            urls = item.get("urls")
+            url_list = urls if isinstance(urls, list) else [urls]
+            if not url_list or not all(isinstance(url, str) and url for url in url_list):
+                raise ValueError("Invalid ICE server URLs")
+            if any(url.startswith(("turn:", "turns:")) for url in url_list):
+                has_turn = True
+            if any(url.startswith(("turn:", "turns:")) for url in url_list):
+                if not item.get("username") or not item.get("credential"):
+                    raise ValueError("TURN credentials are incomplete")
+        if not has_turn:
+            raise ValueError("At least one TURN URL is required")
+    except (TypeError, ValueError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=503, detail="TURN server configuration is invalid") from error
+
+    return {"ice_servers": ice_servers}
+
+
 @app.post("/calls/signal")
 def send_call_signal(data: CallSignalRequest, user: dict = Depends(current_user)):
     now_dt = datetime.now(timezone.utc)
