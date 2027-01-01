@@ -28,6 +28,7 @@ internal class CallCoordinator(
     private val polling = AtomicBoolean(false)
     @Volatile private var accessToken: String = ""
     @Volatile private var engine: CallEngine? = null
+    @Volatile private var remoteRenderer: SurfaceViewRenderer? = null
     @Volatile private var pendingOffer: String? = null
     private val pendingRemoteCandidates = Collections.synchronizedList(mutableListOf<IceCandidate>())
     @Volatile private var closed = false
@@ -100,7 +101,7 @@ internal class CallCoordinator(
         onStatus("Incoming call rejected")
     }
 
-    fun attachRemoteRenderer(renderer: SurfaceViewRenderer?) { engine?.attachRemoteRenderer(renderer) }
+    fun attachRemoteRenderer(renderer: SurfaceViewRenderer?) { remoteRenderer = renderer; engine?.attachRemoteRenderer(renderer) }
 
     fun endCall() {
         sendSignal("hangup", "ended")
@@ -133,7 +134,7 @@ internal class CallCoordinator(
         } catch (error: Exception) {
             onStatus("Network issue sending call data")
         }
-    }, { state -> onStatus("Call state: $state") }, videoEnabled)
+    }, { state -> onStatus("Call state: $state") }, videoEnabled).also { it.attachRemoteRenderer(remoteRenderer) }
 
     private fun handleSignal(kind: String, payload: String) {
         when (kind) {
