@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricPrompt
+import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -135,7 +136,13 @@ private fun App(activity:FragmentActivity){
         override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){status="Biometric verified on this device"}
         override fun onAuthenticationError(code:Int,msg:CharSequence){status="Biometric: $msg"}
        })
-       prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("AS YOU WISH").setSubtitle("Confirm your identity").setNegativeButtonText("Cancel").build())
+       prompt.authenticate(
+        BiometricPrompt.PromptInfo.Builder()
+         .setTitle("AS YOU WISH")
+         .setSubtitle("Verify with fingerprint or your device screen lock")
+         .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+         .build()
+       )
       },modifier=Modifier.fillMaxWidth()){Text("Biometric unlock")}
      }
      Spacer(Modifier.height(14.dp))
