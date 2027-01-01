@@ -8,6 +8,7 @@ import org.webrtc.CameraVideoCapturer
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
+import org.webrtc.SurfaceViewRenderer
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.EglBase
@@ -36,6 +37,8 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
     private var textureHelper: SurfaceTextureHelper? = null
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+    @Volatile private var remoteVideoTrack: VideoTrack? = null
+    @Volatile private var remoteRenderer: SurfaceViewRenderer? = null
     private var closed = false
     private var remoteDescriptionReady = false
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
@@ -73,7 +76,14 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
             override fun onRemoveStream(stream: org.webrtc.MediaStream) {}
             override fun onDataChannel(channel: DataChannel) {}
             override fun onRenegotiationNeeded() {}
-            override fun onAddTrack(receiver: RtpReceiver, streams: Array<out org.webrtc.MediaStream>) {}
+            override fun onAddTrack(receiver: RtpReceiver, streams: Array<out org.webrtc.MediaStream>) {
+                val track = receiver.track()
+                if (track is VideoTrack) {
+                    remoteVideoTrack = track
+                    remoteRenderer?.let { renderer -> track.addSink(renderer) }
+                    onState("Remote video track received")
+                }
+            }
         }) ?: error("Unable to create WebRTC peer connection")
         audioSource = factory.createAudioSource(MediaConstraints())
         audioTrack = factory.createAudioTrack("awy-audio", audioSource)
@@ -99,6 +109,14 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
         videoTrack = track
         peer.addTrack(track)
         onState("Camera active for consented video call")
+    }
+
+    fun attachRemoteRenderer(renderer: SurfaceViewRenderer?) {
+        val previous = remoteRenderer
+        if (previous === renderer) return
+        remoteVideoTrack?.let { track -> previous?.let { track.removeSink(it) } }
+        remoteRenderer = renderer
+        if (renderer != null) remoteVideoTrack?.addSink(renderer)
     }
 
     fun createOffer(done: (String?) -> Unit) {
@@ -166,6 +184,8 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
         audioTrack.setEnabled(false)
         try { cameraCapturer?.stopCapture() } catch (_: Exception) {}
         cameraCapturer?.dispose()
+        attachRemoteRenderer(null)
+        remoteVideoTrack = null
         videoTrack?.setEnabled(false)
         videoTrack?.dispose()
         videoSource?.dispose()
