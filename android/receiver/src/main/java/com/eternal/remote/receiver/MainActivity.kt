@@ -71,19 +71,26 @@ private fun App(activity:FragmentActivity){
  var longitude by remember{mutableStateOf<Double?>(null)}
  var callStatus by remember{mutableStateOf("Sign in to enable calls")}
  var incomingCall by remember{mutableStateOf(false)}
+ var incomingVideoCall by remember{mutableStateOf(false)}
  var callAction by remember{mutableStateOf("")}
  val callCoordinator = remember(activity) {
    CallCoordinator(activity,
-     { activity.runOnUiThread { incomingCall = true } },
+     { offer -> activity.runOnUiThread { incomingCall = true; incomingVideoCall = offer.contains("m=video") } },
      { message -> activity.runOnUiThread { callStatus = message; if(message.contains("ended") || message.contains("rejected") || message.contains("CLOSED")) incomingCall = false } }
    )
+ }
+ val cameraPermission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+  if(granted) microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+  else {callAction="";callStatus="Camera permission denied; video call not started"}
  }
  val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
    if(!granted) callStatus = "Microphone permission denied"
    else {
      try {
-       if(callAction=="accept") callCoordinator.acceptIncoming()
-       else if(callAction=="call") callCoordinator.callPartner()
+       if(callAction=="accept") callCoordinator.acceptIncoming(false)
+       else if(callAction=="call") callCoordinator.callPartner(false)
+       else if(callAction=="video_accept") callCoordinator.acceptIncoming(true)
+       else if(callAction=="video_call") callCoordinator.callPartner(true)
        callAction=""
      } catch(error:Exception) { callStatus="Call error: ${error.message}" }
    }
@@ -284,7 +291,7 @@ private fun App(activity:FragmentActivity){
        "Two-Way Voice Call"->{
         Text("Audio calls require both paired devices online and microphone permission.",color=Muted)
         Text(callStatus,color=Gold)
-        if(incomingCall) {
+        if(incomingCall && !incomingVideoCall) {
          Text("INCOMING CALL — accept only if you recognize the caller.",color=White,fontWeight=FontWeight.Bold)
          Button(enabled=token.isNotBlank(),onClick={
           callAction="accept"
@@ -300,9 +307,17 @@ private fun App(activity:FragmentActivity){
         Text("Microphone is used only after Android permission and a call action. Reliable cross-network calls still require TURN configuration.",color=Muted,fontSize=11.sp)
        }
        "Live Camera & Video Call"->{
-        Text("Camera/video requires explicit permission and approval on the receiving device.",color=Muted)
-        Button(onClick={incomingConsent=!incomingConsent},modifier=Modifier.fillMaxWidth()){Text(if(incomingConsent)"Revoke approval" else "Approve camera session on this device")}
-        Text("No camera stream is sent. WebRTC signaling and TURN server are still pending.",color=Gold)
+        Text("Video is sent only after the camera owner starts a video call and the receiving user explicitly accepts.",color=Muted)
+        Button(onClick={incomingConsent=!incomingConsent},modifier=Modifier.fillMaxWidth()){Text(if(incomingConsent)"Revoke local video approval" else "Allow this device to send camera video")}
+        Text(if(incomingConsent)"Local camera use is approved for the next call only." else "Camera sending is disabled until you approve it.",color=Gold)
+        if(incomingCall && incomingVideoCall){
+         Text("INCOMING VIDEO CALL — camera will start only after you accept.",color=White,fontWeight=FontWeight.Bold)
+         Button(enabled=incomingConsent&&token.isNotBlank(),onClick={callAction="video_accept";cameraPermission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("ACCEPT VIDEO CALL")}
+         Button(onClick={callCoordinator::rejectIncoming},modifier=Modifier.fillMaxWidth()){Text("REJECT VIDEO CALL")}
+        }
+        Button(enabled=token.isNotBlank(),onClick={callAction="video_call";cameraPermission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("START VIDEO CALL")}
+        Button(onClick={callCoordinator::endCall},modifier=Modifier.fillMaxWidth()){Text("END VIDEO CALL")}
+        Text("Android camera and microphone permissions are requested before capture. TURN is still required for reliable mobile-network connectivity.",color=Muted,fontSize=11.sp)
        }
        "Privacy & Consent"->Text("Location, microphone and camera must be enabled only while the user is present and consents. Stop access by revoking permission in Android Settings.",color=Muted)
       }
