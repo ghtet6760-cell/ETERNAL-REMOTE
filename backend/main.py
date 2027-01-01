@@ -370,10 +370,34 @@ def stop_location_sharing(user: dict = Depends(current_user)):
 
 @app.post("/calls/signal")
 def send_call_signal(data: CallSignalRequest, user: dict = Depends(current_user)):
-    now = datetime.now(timezone.utc).isoformat()
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    cutoff = (now_dt - timedelta(minutes=2)).isoformat()
+    rate_cutoff = (now_dt - timedelta(seconds=10)).isoformat()
+
     with get_db() as conn:
         pair = get_pair_for_user(conn, user["id"])
         recipient_id = pair["user_b"] if pair["user_a"] == user["id"] else pair["user_a"]
+
+        # Signaling messages are short-lived; discard stale messages on every write.
+        conn.execute("DELETE FROM call_signals WHERE created_at < ?", (cutoff,))
+
+        sent_recently = conn.execute(
+            """SELECT COUNT(*) FROM call_signals
+               WHERE pair_id = ? AND sender_id = ? AND created_at >= ?""",
+            (pair["id"], user["id"], rate_cutoff)
+        ).fetchone()[0]
+        if sent_recently >= 30:
+            raise HTTPException(status_code=429, detail="Too many call signaling messages")
+
+        queued = conn.execute(
+            """SELECT COUNT(*) FROM call_signals
+               WHERE pair_id = ? AND recipient_id = ?""",
+            (pair["id"], recipient_id)
+        ).fetchone()[0]
+        if queued >= 100:
+            raise HTTPException(status_code=429, detail="Call signaling queue is full")
+
         conn.execute(
             """INSERT INTO call_signals
                (pair_id, sender_id, recipient_id, kind, payload, created_at)
@@ -385,8 +409,11 @@ def send_call_signal(data: CallSignalRequest, user: dict = Depends(current_user)
 
 @app.get("/calls/signals")
 def receive_call_signals(user: dict = Depends(current_user)):
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(minutes=2)).isoformat()
     with get_db() as conn:
         pair = get_pair_for_user(conn, user["id"])
+        conn.execute("DELETE FROM call_signals WHERE created_at < ?", (cutoff,))
         rows = conn.execute(
             """SELECT id, kind, payload, created_at FROM call_signals
                WHERE pair_id = ? AND recipient_id = ?
