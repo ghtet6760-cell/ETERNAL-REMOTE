@@ -139,7 +139,6 @@ internal class CallCoordinator(
     private fun handleSignal(kind: String, payload: String) {
         when (kind) {
             "offer" -> if (engine == null && pendingOffer == null) {
-                pendingRemoteCandidates.clear()
                 pendingOffer = payload
                 onIncomingOffer(payload)
                 onStatus("Incoming call. Accept or reject on this device.")
@@ -160,7 +159,7 @@ internal class CallCoordinator(
                         item.getString("candidate")
                     )
                     if (peer != null) peer.addRemoteIce(candidate)
-                    else if (pendingOffer != null) pendingRemoteCandidates.add(candidate)
+                    else if (pendingRemoteCandidates.size < 64) pendingRemoteCandidates.add(candidate)
                 } catch (_: Exception) {
                     onStatus("Received invalid call network data")
                 }
