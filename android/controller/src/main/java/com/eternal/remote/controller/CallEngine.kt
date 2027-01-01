@@ -39,7 +39,7 @@ class CallEngine(context: Context, private val onIce: (IceCandidate) -> Unit,
     private var videoTrack: VideoTrack? = null
     @Volatile private var remoteVideoTrack: VideoTrack? = null
     @Volatile private var remoteRenderer: SurfaceViewRenderer? = null
-    private var closed = false
+    @Volatile private var closed = false
     private var remoteDescriptionReady = false
     private val pendingRemoteIce = mutableListOf<IceCandidate>()
 
